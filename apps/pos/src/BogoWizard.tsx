@@ -1,8 +1,9 @@
 import {
   BOGO_SLOT_LABELS,
   BOGO_STYLES,
-  bogoDealInches,
   bogoGroupLabel,
+  dealPizzaInches,
+  dealPizzaSlots,
   bogoRestoreSelections,
   bogoSlotModifiers,
   bogoStyleSourceName,
@@ -37,7 +38,9 @@ export function BogoWizard(props: {
   onClose: () => void;
   onConfirm: (mods: BogoTicketMod[]) => void;
 }) {
-  const inches = bogoDealInches(props.itemName);
+  const inches = dealPizzaInches(props.itemName);
+  const slots = dealPizzaSlots(props.itemName);
+  const indexes = (slots === 1 ? [0] : [0, 1]) as readonly BogoSlot[];
   const restored = useMemo(
     () => bogoRestoreSelections(props.catalog, props.initialModifiers ?? []),
     [props.catalog, props.initialModifiers]
@@ -56,12 +59,13 @@ export function BogoWizard(props: {
   const slotMods = useMemo(() => {
     if (!inches) return [[], []] as [BogoTicketMod[], BogoTicketMod[]];
     return ([0, 1] as const).map((index) => {
+      if (index >= slots) return [];
       const chosen = styles[index];
       const item = chosen ? props.catalog.find((entry) => entry.name === bogoStyleSourceName(chosen)) : undefined;
       if (!chosen || !item) return [];
-      return bogoSlotModifiers(index, chosen, item, inches, picked[index]);
+      return bogoSlotModifiers(index, chosen, item, inches, picked[index], slots);
     }) as [BogoTicketMod[], BogoTicketMod[]];
-  }, [inches, styles, props.catalog, picked]);
+  }, [inches, slots, styles, props.catalog, picked]);
 
   const extraCents = slotMods[0].reduce((sum, mod) => sum + mod.priceCents, 0) + slotMods[1].reduce((sum, mod) => sum + mod.priceCents, 0);
   const charged = new Map<string, number>();
@@ -106,12 +110,12 @@ export function BogoWizard(props: {
       setError("This deal has no size.");
       return;
     }
-    for (const index of [0, 1] as const) {
+    for (const index of indexes) {
       const chosen = styles[index];
-      const label = BOGO_SLOT_LABELS[index].toLowerCase();
+      const which = slots === 1 ? "pizza" : `${BOGO_SLOT_LABELS[index].toLowerCase()} pizza`;
       if (!chosen) {
         setSlot(index);
-        setError(`Choose what the ${label} pizza is.`);
+        setError(`Choose what the ${which} is.`);
         return;
       }
       const item = props.catalog.find((entry) => entry.name === bogoStyleSourceName(chosen));
@@ -126,11 +130,11 @@ export function BogoWizard(props: {
         setSlot(index);
         const group = visible.find((entry) => bogoGroupLabel(chosen, entry.name) === unmet);
         if (group) setGroupId(group.id);
-        setError(`Choose ${unmet} for the ${label} pizza.`);
+        setError(`Choose ${unmet} for the ${which}.`);
         return;
       }
     }
-    props.onConfirm([...slotMods[0], ...slotMods[1]]);
+    props.onConfirm(indexes.flatMap((index) => slotMods[index]));
   }
 
   const summary = ([0, 1] as const).map((index) => {
@@ -147,22 +151,24 @@ export function BogoWizard(props: {
           </button>
           <div className="brand-mini">{props.itemName}</div>
         </div>
-        <div className="chip-row modifier-tabs" role="tablist" aria-label="Which pizza">
-          {([0, 1] as const).map((index) => (
-            <button
-              key={index}
-              type="button"
-              className={`chip ${slot === index ? "active" : ""}`}
-              onClick={() => {
-                setSlot(index);
-                setGroupId("");
-                setError("");
-              }}
-            >
-              {BOGO_SLOT_LABELS[index]} pizza
-            </button>
-          ))}
-        </div>
+        {slots === 2 && (
+          <div className="chip-row modifier-tabs" role="tablist" aria-label="Which pizza">
+            {indexes.map((index) => (
+              <button
+                key={index}
+                type="button"
+                className={`chip ${slot === index ? "active" : ""}`}
+                onClick={() => {
+                  setSlot(index);
+                  setGroupId("");
+                  setError("");
+                }}
+              >
+                {BOGO_SLOT_LABELS[index]} pizza
+              </button>
+            ))}
+          </div>
+        )}
         <div className="chip-row modifier-tabs" role="tablist" aria-label="Pizza type">
           {BOGO_STYLES.map((entry) => (
             <button
@@ -194,7 +200,11 @@ export function BogoWizard(props: {
       </div>
       <div className="options-picker-body">
         {!style ? (
-          <p className="empty">Choose a menu pizza, half & half, or create your own. The two pizzas can be different.</p>
+          <p className="empty">
+            {slots === 2
+              ? "Choose a menu pizza, half & half, or create your own. The two pizzas can be different."
+              : "Choose a menu pizza, half & half, or create your own."}
+          </p>
         ) : !source ? (
           <p className="empty">That pizza is not on this till.</p>
         ) : activeGroup ? (
@@ -228,14 +238,12 @@ export function BogoWizard(props: {
       <div className="options-picker-footer">
         <div className="options-bottom-bar" role="region" aria-label="Both pizzas">
           <div className="options-bottom-bar-summary">
-            <span className="options-bottom-bar-chip">
-              <span className="options-bottom-bar-label">First</span>
-              <span className="options-bottom-bar-value">{summary[0]}</span>
-            </span>
-            <span className="options-bottom-bar-chip">
-              <span className="options-bottom-bar-label">Second</span>
-              <span className="options-bottom-bar-value">{summary[1]}</span>
-            </span>
+            {indexes.map((index) => (
+              <span key={index} className="options-bottom-bar-chip">
+                <span className="options-bottom-bar-label">{slots === 1 ? "Pizza" : BOGO_SLOT_LABELS[index]}</span>
+                <span className="options-bottom-bar-value">{summary[index]}</span>
+              </span>
+            ))}
           </div>
           <button type="button" className="pay-btn options-bottom-bar-add" onClick={confirm}>
             {props.editing ? "Update" : "Add"} {money(props.pairPriceCents + extraCents)}

@@ -46,6 +46,27 @@ export function isBogoDealItem(itemName: string): boolean {
   return bogoDealInches(itemName) !== null;
 }
 
+/** Collection 9" / 12" / 16" — one pizza at the collection price. */
+export function collectionDealInches(itemName: string): 9 | 12 | 16 | null {
+  const match = itemName.trim().match(/^collection\s+(9|12|16)\s*(?:"|”|″)/i);
+  if (!match) return null;
+  const inches = Number(match[1]);
+  return inches === 9 || inches === 12 || inches === 16 ? inches : null;
+}
+
+export function dealPizzaInches(itemName: string): 9 | 12 | 16 | null {
+  return bogoDealInches(itemName) ?? collectionDealInches(itemName);
+}
+
+/** Buy one get one is two pizzas. A collection special is one. */
+export function dealPizzaSlots(itemName: string): 1 | 2 {
+  return bogoDealInches(itemName) ? 2 : 1;
+}
+
+export function isDealPizzaItem(itemName: string): boolean {
+  return dealPizzaInches(itemName) !== null;
+}
+
 export function bogoStyleSourceName(style: BogoStyle): string {
   return BOGO_STYLES.find((entry) => entry.id === style)?.sourceName ?? "";
 }
@@ -92,7 +113,8 @@ export function bogoSlotModifiers(
   style: BogoStyle,
   source: BogoCatalogItem,
   inches: 9 | 12 | 16,
-  selected: Record<string, BogoModifier[] | undefined>
+  selected: Record<string, BogoModifier[] | undefined>,
+  slots: 1 | 2 = 2
 ): BogoTicketMod[] {
   const visible = bogoVisibleGroups(source, inches);
   const sized = sizeModifier(source.modifierGroups, inches);
@@ -118,12 +140,15 @@ export function bogoSlotModifiers(
   const slotLabel = BOGO_SLOT_LABELS[slot];
   return priceModifierPicks(source.name, source.modifierGroups, picks)
     .filter((pick) => (pick.groupName ?? "").trim().toLowerCase() !== "size")
-    .map((pick) => ({
-      modifierId: pick.modifierId,
-      name: pick.name,
-      priceCents: pick.priceCents,
-      groupName: `${slotLabel} · ${bogoGroupLabel(style, pick.groupName ?? "")}`,
-    }));
+    .map((pick) => {
+      const label = bogoGroupLabel(style, pick.groupName ?? "");
+      return {
+        modifierId: pick.modifierId,
+        name: pick.name,
+        priceCents: pick.priceCents,
+        groupName: slots === 1 ? label : `${slotLabel} · ${label}`,
+      };
+    });
 }
 
 function slotFromGroupName(groupName: string | undefined): BogoSlot {

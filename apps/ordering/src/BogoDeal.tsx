@@ -1,8 +1,9 @@
 import {
   BOGO_SLOT_LABELS,
   BOGO_STYLES,
-  bogoDealInches,
   bogoGroupLabel,
+  dealPizzaInches,
+  dealPizzaSlots,
   bogoSlotModifiers,
   bogoStyleSourceName,
   bogoUnmetLabel,
@@ -56,7 +57,9 @@ export function BogoDeal(props: {
   onAdd: (mods: { id?: string; name: string; priceCents: number; groupName?: string }[], quantity: number, note: string) => void;
 }) {
   const catalog = useMemo(() => asCatalog(props.catalog), [props.catalog]);
-  const inches = bogoDealInches(props.item.name);
+  const inches = dealPizzaInches(props.item.name);
+  const slots = dealPizzaSlots(props.item.name);
+  const indexes = (slots === 1 ? [0] : [0, 1]) as readonly BogoSlot[];
   const pair = props.item.variants[0]?.priceCents ?? 0;
   const [slot, setSlot] = useState<BogoSlot>(0);
   const [styles, setStyles] = useState<[BogoStyle | null, BogoStyle | null]>([null, null]);
@@ -72,12 +75,13 @@ export function BogoDeal(props: {
   const slotMods = useMemo(() => {
     if (!inches) return [[], []] as const;
     return ([0, 1] as const).map((index) => {
+      if (index >= slots) return [];
       const chosen = styles[index];
       const item = chosen ? catalog.find((entry) => entry.name === bogoStyleSourceName(chosen)) : undefined;
       if (!chosen || !item) return [];
-      return bogoSlotModifiers(index, chosen, item, inches, picked[index]);
+      return bogoSlotModifiers(index, chosen, item, inches, picked[index], slots);
     });
-  }, [inches, styles, catalog, picked]);
+  }, [inches, slots, styles, catalog, picked]);
 
   const extra = slotMods[0].reduce((sum, mod) => sum + mod.priceCents, 0) + slotMods[1].reduce((sum, mod) => sum + mod.priceCents, 0);
 
@@ -102,12 +106,12 @@ export function BogoDeal(props: {
       setError("This deal has no size.");
       return;
     }
-    for (const index of [0, 1] as const) {
+    for (const index of indexes) {
       const chosen = styles[index];
-      const label = BOGO_SLOT_LABELS[index].toLowerCase();
+      const which = slots === 1 ? "pizza" : `${BOGO_SLOT_LABELS[index].toLowerCase()} pizza`;
       if (!chosen) {
         setSlot(index);
-        setError(`Choose what the ${label} pizza is.`);
+        setError(`Choose what the ${which} is.`);
         return;
       }
       const item = catalog.find((entry) => entry.name === bogoStyleSourceName(chosen));
@@ -120,12 +124,12 @@ export function BogoDeal(props: {
       const unmet = bogoUnmetLabel(chosen, visible, picked[index]);
       if (unmet) {
         setSlot(index);
-        setError(`Choose ${unmet} for the ${label} pizza.`);
+        setError(`Choose ${unmet} for the ${which}.`);
         return;
       }
     }
     props.onAdd(
-      [...slotMods[0], ...slotMods[1]].map((mod) => ({
+      indexes.flatMap((index) => slotMods[index]).map((mod) => ({
         id: mod.modifierId,
         name: mod.name,
         priceCents: mod.priceCents,
@@ -145,20 +149,26 @@ export function BogoDeal(props: {
         <span className="swatch lg" style={{ background: props.item.color || "#2f6b4f" }} />
         <div>
           <h2>{props.item.name}</h2>
-          <p className="muted">Two pizzas. They can be different, half & half, or create your own. The deal price stays.</p>
+          <p className="muted">
+            {slots === 2
+              ? "Two pizzas. They can be different, half & half, or create your own. The deal price stays."
+              : "One pizza. Menu, half & half, or create your own. The collection price stays."}
+          </p>
           <p className="price-lg">{money(pair + extra)}</p>
         </div>
       </div>
-      <div className="mod-options" role="tablist" aria-label="Which pizza">
-        {([0, 1] as const).map((index) => (
-          <button key={index} type="button" className={`choice${slot === index ? " active" : ""}`} onClick={() => setSlot(index)}>
-            <span>{BOGO_SLOT_LABELS[index]} pizza</span>
-          </button>
-        ))}
-      </div>
+      {slots === 2 && (
+        <div className="mod-options" role="tablist" aria-label="Which pizza">
+          {indexes.map((index) => (
+            <button key={index} type="button" className={`choice${slot === index ? " active" : ""}`} onClick={() => setSlot(index)}>
+              <span>{BOGO_SLOT_LABELS[index]} pizza</span>
+            </button>
+          ))}
+        </div>
+      )}
       <div className="mod-group">
         <h3>
-          {BOGO_SLOT_LABELS[slot]} pizza
+          {slots === 1 ? "Pizza" : `${BOGO_SLOT_LABELS[slot]} pizza`}
           <span>Required</span>
         </h3>
         <div className="mod-options">

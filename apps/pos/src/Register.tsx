@@ -1,5 +1,5 @@
 import {
-  isBogoDealItem,
+  isDealPizzaItem,
   displayModifierGroupLabel,
   groupHalfAndHalfModifierLines,
   groupModifierLines,
@@ -1952,7 +1952,7 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
         modifierItem.name
       )
     : [];
-  const showBogoWizard = Boolean(modifierItem && isBogoDealItem(modifierItem.name));
+  const showBogoWizard = Boolean(modifierItem && isDealPizzaItem(modifierItem.name));
   const showHalfAndHalfWizard = Boolean(modifierItem && isHalfAndHalfWizardItem(modifierItem.name));
   const tillPhase: "sale" | "options" | "pay" | "done" = modifierItem
     ? "options"
