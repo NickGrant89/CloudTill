@@ -12,6 +12,7 @@ coverage
 apps/api/prisma/*.db
 apps/api/prisma/*.db-journal
 .vite
+apps/api/data/
 
 apps/pos/tsconfig.tsbuildinfo
 apps/backoffice/tsconfig.tsbuildinfo

@@ -10,6 +10,9 @@ import { calcTax, lineSubtotal } from "../money.js";
 import { storeAllowsFeature } from "./billing.js";
 import { attributionEmployee } from "../company.js";
 import { randomBytes } from "node:crypto";
+import { mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   deliveryFeeFor,
   estimateLabel,
@@ -638,6 +641,32 @@ kitchenRouter.post("/orders", async (req: AuthedRequest, res) => {
   res.status(201).json(order);
 });
 
+const orderingMediaDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/ordering-media");
+
+kitchenRouter.post("/ordering-image", async (req: AuthedRequest, res) => {
+  if (!req.user || !["owner", "manager"].includes(req.user.role)) {
+    return res.status(403).json({ error: "Only an owner or manager can change the order page." });
+  }
+  const body = z
+    .object({
+      kind: z.enum(["logo", "banner"]),
+      image: z.string().min(32).max(1_800_000),
+    })
+    .parse(req.body);
+  let saved: string;
+  try {
+    saved = await saveOrderingImage(req.user.storeId, body.kind, body.image);
+  } catch (err) {
+    const status = typeof err === "object" && err && "status" in err ? Number(err.status) : 400;
+    return res.status(status || 400).json({ error: err instanceof Error ? err.message : "Could not save that image" });
+  }
+  const settings = await writeOrderingSettings(
+    req.user.storeId,
+    body.kind === "logo" ? { logoUrl: saved } : { bannerUrl: saved }
+  );
+  res.json({ ...settings, paused: isPaused(settings) });
+});
+
 kitchenRouter.get("/settings", async (req: AuthedRequest, res) => {
   const settings = await readOrderingSettings(req.user!.storeId);
   res.json({ ...settings, paused: isPaused(settings) });
@@ -724,6 +753,28 @@ kitchenRouter.post("/orders/:id/recall-ticket", owned("onlineOrder"), async (req
   });
   res.json(ticket);
 });
+
+async function saveOrderingImage(storeId: string, kind: "logo" | "banner", dataUrl: string) {
+  if (!/^[a-z0-9]+$/i.test(storeId)) {
+    throw Object.assign(new Error("Invalid store"), { status: 400 });
+  }
+  const match = dataUrl.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=\s]+)$/);
+  if (!match) {
+    throw Object.assign(new Error("Use a PNG, JPEG, WebP, or GIF."), { status: 400 });
+  }
+  const ext = match[1] === "jpeg" ? "jpg" : match[1];
+  const bytes = Buffer.from(match[2].replace(/\s/g, ""), "base64");
+  const max = kind === "logo" ? 500_000 : 900_000;
+  if (bytes.length < 32 || bytes.length > max) {
+    throw Object.assign(new Error(kind === "logo" ? "Logo must be under 500 KB." : "Banner must be under 900 KB."), {
+      status: 400,
+    });
+  }
+  await mkdir(orderingMediaDir, { recursive: true });
+  const filename = `${storeId}-${kind}.${ext}`;
+  await writeFile(path.join(orderingMediaDir, filename), bytes);
+  return `/api/public/ordering-media/${filename}?v=${Date.now()}`;
+}
 
 function luhn(digits: string) {
   let sum = 0;

@@ -146,6 +146,22 @@ textarea:focus-visible {
   letter-spacing: -0.04em;
 }
 
+.mark.logo {
+  object-fit: cover;
+  background: #fff;
+  border: 1px solid var(--line);
+}
+
+.store-banner {
+  display: block;
+  width: 100%;
+  height: 168px;
+  object-fit: cover;
+  border-radius: 20px;
+  margin: 0 0 16px;
+  background: var(--track);
+}
+
 .hero-brand {
   font-family: var(--display);
   font-weight: 800;
@@ -809,6 +825,23 @@ textarea:focus-visible {
 
 .step-panel { display: none; }
 .step-panel.active { display: block; }
+
+.shell.view-details .step-panel[data-step="cart"],
+.shell.view-pay .step-panel[data-step="cart"] {
+  display: block;
+  margin-bottom: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.shell.view-details .step-panel[data-step="cart"] .place-btn,
+.shell.view-pay .step-panel[data-step="cart"] .place-btn,
+.shell.view-details .step-panel[data-step="cart"] .cart-fulfillment,
+.shell.view-pay .step-panel[data-step="cart"] .cart-fulfillment,
+.shell.view-details .step-panel[data-step="cart"] .eta,
+.shell.view-pay .step-panel[data-step="cart"] .eta {
+  display: none;
+}
 .desktop-only { display: none; }
 
 .pay-summary {
@@ -1209,12 +1242,34 @@ textarea:focus-visible {
 
   .hero-brand { font-size: 2.4rem; }
 
-  .shell.view-checkout .menu-col,
-  .shell.view-cart .menu-col,
-  .shell.view-details .menu-col,
-  .shell.view-pay .menu-col,
   .cart-panel {
     display: block;
+    position: sticky;
+    top: 20px;
+    align-self: start;
+    max-height: calc(100dvh - 40px);
+    overflow: auto;
+  }
+
+  .shell.view-cart,
+  .shell.view-details,
+  .shell.view-pay {
+    display: block;
+    max-width: 680px;
+  }
+
+  .shell.view-cart .menu-col,
+  .shell.view-details .menu-col,
+  .shell.view-pay .menu-col {
+    display: none;
+  }
+
+  .shell.view-cart .cart-panel,
+  .shell.view-details .cart-panel,
+  .shell.view-pay .cart-panel {
+    position: static;
+    max-height: none;
+    overflow: visible;
   }
 
   .topbar {
@@ -1233,8 +1288,19 @@ textarea:focus-visible {
     display: none !important;
   }
 
+  .shell.view-cart .back.mobile-only,
+  .shell.view-details .back.mobile-only,
+  .shell.view-pay .back.mobile-only {
+    display: inline-flex !important;
+  }
+
+  .shell.view-cart .flow-steps.mobile-only,
+  .shell.view-details .flow-steps.mobile-only,
+  .shell.view-pay .flow-steps.mobile-only {
+    display: grid !important;
+  }
+
   .desktop-only { display: block; }
-  .step-panel { display: block !important; }
   .cart-fulfillment { display: grid; }
 
   .chips {
@@ -1250,16 +1316,17 @@ textarea:focus-visible {
   }
 
   .checkout {
-    position: sticky;
-    top: 20px;
-    max-height: calc(100dvh - 40px);
-    overflow: auto;
+    position: static;
+    max-height: none;
+    overflow: visible;
     background: var(--panel);
     border: 1px solid var(--line);
     border-radius: 24px;
     padding: 20px;
     box-shadow: var(--shadow);
   }
+
+  .store-banner { height: 220px; }
 
   .checkout .totals,
   .checkout .pay-note,

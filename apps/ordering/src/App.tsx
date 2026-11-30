@@ -107,6 +107,8 @@ interface OrderingInfo {
   pausedUntil: string | null;
   fulfillments: Fulfillment[];
   estimates: Record<Fulfillment, string>;
+  logoUrl: string;
+  bannerUrl: string;
 }
 
 const DEFAULT_ORDERING: OrderingInfo = {
@@ -115,6 +117,8 @@ const DEFAULT_ORDERING: OrderingInfo = {
   pausedUntil: null,
   fulfillments: ["pickup", "dine_in", "delivery"],
   estimates: { pickup: "15–25 min", dine_in: "15–25 min", delivery: "45–55 min" },
+  logoUrl: "",
+  bannerUrl: "",
 };
 
 interface DeliveryQuote {
@@ -761,11 +765,18 @@ export function App() {
       <div className="menu-col">
         {view === "menu" && (
           <section className="hero" aria-label={store?.name ?? "Store"}>
+            {ordering.bannerUrl && (
+              <img className="store-banner" src={ordering.bannerUrl} alt="" />
+            )}
             <div className="hero-row">
               <div className="hero-id">
-                <span className="mark" aria-hidden="true">
-                  {(store?.name || "Menu").trim().charAt(0).toUpperCase()}
-                </span>
+                {ordering.logoUrl ? (
+                  <img className="mark logo" src={ordering.logoUrl} alt="" />
+                ) : (
+                  <span className="mark" aria-hidden="true">
+                    {(store?.name || "Menu").trim().charAt(0).toUpperCase()}
+                  </span>
+                )}
                 <div>
                   <p className="eyebrow">Order online</p>
                   <h1 className="hero-brand">{store?.name ?? "Menu"}</h1>
@@ -1005,13 +1016,14 @@ export function App() {
           error={error}
           showBack={inCheckout}
           onBack={() => {
+            const phoneLayout = window.matchMedia("(max-width: 959px)").matches;
             if (view === "pay") setView("details");
-            else if (view === "details") setView("cart");
+            else if (view === "details" && phoneLayout) setView("cart");
             else setView("menu");
           }}
           onContinue={() => {
             setError("");
-            if (view === "cart") {
+            if (view !== "details" && view !== "pay") {
               if (!cart.length) {
                 setError("Add something from the menu first.");
                 return;
@@ -1166,12 +1178,13 @@ function Checkout({
   );
   const count = cart.reduce((sum, line) => sum + line.quantity, 0);
   const steps = ["Cart", "Details", "Pay"] as const;
+  const phoneLayout = window.matchMedia("(max-width: 959px)").matches;
 
   return (
     <form className={`checkout step-${step}`} onSubmit={onSubmit}>
       {showBack && (
         <button type="button" className="back mobile-only" onClick={onBack}>
-          ← {step === "cart" ? "Menu" : step === "details" ? "Cart" : "Details"}
+          ← {step === "pay" ? "Details" : step === "details" && phoneLayout ? "Cart" : "Menu"}
         </button>
       )}
 
@@ -1188,10 +1201,7 @@ function Checkout({
       </ol>
 
       <div className="cart-head">
-        <h2 className="mobile-only">
-          {step === "cart" ? "Your cart" : step === "details" ? "How & where" : "Pay"}
-        </h2>
-        <h2 className="desktop-only">Your order</h2>
+        <h2>{step === "cart" ? "Your order" : step === "details" ? "Checkout" : "Pay"}</h2>
         <span>{count ? `${count} item${count === 1 ? "" : "s"}` : "Empty"}</span>
       </div>
 
@@ -1268,13 +1278,25 @@ function Checkout({
         </div>
 
         {step === "cart" && error && <p className="error">{error}</p>}
-        <button type="button" className="place-btn mobile-only" disabled={!cart.length} onClick={onContinue}>
-          Continue · details
+        <button type="button" className="place-btn" disabled={!cart.length} onClick={onContinue}>
+          Checkout
         </button>
       </section>
 
       <section className={`step-panel${step === "details" ? " active" : ""}`} data-step="details">
-        <h3 className="card-title desktop-only">Details</h3>
+        <div className="cart-fulfillment fulfillment" role="group" aria-label="How do you want it">
+          {fulfillments.map((option) => (
+            <button
+              key={option}
+              type="button"
+              className={fulfillment === option ? "active" : ""}
+              onClick={() => onFulfillment(option)}
+            >
+              {fulfillmentLabel(option)}
+            </button>
+          ))}
+        </div>
+        <p className="eta">About {estimate}</p>
         <label className="field">
           <span>Name</span>
           <input required value={name} autoComplete="name" placeholder="Name for the order" onChange={(e) => onName(e.target.value)} />
@@ -1321,8 +1343,8 @@ function Checkout({
           <textarea value={note} placeholder="Allergy, extra napkins…" onChange={(e) => onNote(e.target.value)} />
         </label>
         {step === "details" && error && <p className="error">{error}</p>}
-        <button type="button" className="place-btn mobile-only" onClick={onContinue}>
-          Continue · pay {money(total)}
+        <button type="button" className="place-btn" onClick={onContinue}>
+          Continue to pay · {money(total)}
         </button>
       </section>
 

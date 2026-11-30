@@ -30,6 +30,8 @@ type OrderingSettings = {
   freeDeliveryAboveCents: number;
   pausedUntil: string;
   paused: boolean;
+  logoUrl: string;
+  bannerUrl: string;
 };
 
 function OnlineOrderingPanel() {
@@ -52,6 +54,27 @@ function OnlineOrderingPanel() {
       .then(fill)
       .catch((e) => setMsg(upgradeBillingHint(e instanceof Error ? e.message : "Could not load")));
   }, []);
+
+  async function uploadImage(kind: "logo" | "banner", file: File) {
+    setMsg("");
+    const limit = kind === "logo" ? 500_000 : 900_000;
+    if (file.size > limit) {
+      setMsg(kind === "logo" ? "Logo must be under 500 KB." : "Banner must be under 900 KB.");
+      return;
+    }
+    const image = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(new Error("Could not read that image"));
+      reader.readAsDataURL(file);
+    });
+    try {
+      fill(await api<OrderingSettings>("/kitchen/ordering-image", { method: "POST", body: JSON.stringify({ kind, image }) }));
+      setMsg(kind === "logo" ? "Logo saved" : "Banner saved");
+    } catch (e) {
+      setMsg(e instanceof Error ? e.message : "Could not save that image");
+    }
+  }
 
   async function save(patch: Partial<OrderingSettings>, done = "Saved") {
     setMsg("");
@@ -137,11 +160,92 @@ function OnlineOrderingPanel() {
           </button>
         )}
       </form>
-      <p style={{ color: "var(--muted)", fontSize: "0.9rem", marginBottom: 0 }}>
+      <p style={{ color: "var(--muted)", fontSize: "0.9rem" }}>
         Customers see collection and eat-in ready in {s.prepMinutes}–{s.prepMinutes + 10} min, delivery in{" "}
         {s.prepMinutes + s.deliveryMinutes}–{s.prepMinutes + s.deliveryMinutes + 10} min.
         {msg && <strong style={{ marginLeft: 8, color: "var(--ink, inherit)" }}>{msg}</strong>}
       </p>
+      <h4 style={{ margin: "18px 0 6px" }}>Order page look</h4>
+      <p style={{ color: "var(--muted)", marginTop: 0 }}>
+        The logo sits beside the shop name. The banner is the wide photo across the top of the order page.
+      </p>
+      <div className="grid-2">
+        <OrderImageField
+          label="Logo"
+          hint="Square PNG or JPEG, under 500 KB."
+          src={s.logoUrl}
+          onFile={(file) => void uploadImage("logo", file)}
+          onClear={() => void save({ logoUrl: "" }, "Logo removed")}
+        />
+        <OrderImageField
+          label="Banner"
+          hint="Wide photo, under 900 KB."
+          src={s.bannerUrl}
+          wide
+          onFile={(file) => void uploadImage("banner", file)}
+          onClear={() => void save({ bannerUrl: "" }, "Banner removed")}
+        />
+      </div>
+    </div>
+  );
+}
+
+function OrderImageField({
+  label,
+  hint,
+  src,
+  wide,
+  onFile,
+  onClear,
+}: {
+  label: string;
+  hint: string;
+  src: string;
+  wide?: boolean;
+  onFile: (file: File) => void;
+  onClear: () => void;
+}) {
+  return (
+    <div className="field">
+      <label>{label}</label>
+      <div
+        style={{
+          minHeight: wide ? 120 : 88,
+          borderRadius: 14,
+          border: "1px dashed var(--line)",
+          background: "var(--bg, #f6f4f1)",
+          display: "grid",
+          placeItems: "center",
+          overflow: "hidden",
+        }}
+      >
+        {src ? (
+          <img src={src} alt="" style={{ width: "100%", height: wide ? 120 : 88, objectFit: "cover", display: "block" }} />
+        ) : (
+          <span style={{ color: "var(--muted)" }}>No {label.toLowerCase()} yet</span>
+        )}
+      </div>
+      <p style={{ color: "var(--muted)", margin: "6px 0" }}>{hint}</p>
+      <div style={{ display: "flex", gap: 8 }}>
+        <label className="secondary" style={{ display: "inline-flex", alignItems: "center", minHeight: 40, padding: "0 14px", borderRadius: 10, border: "1px solid var(--line)", cursor: "pointer" }}>
+          {src ? "Replace" : "Upload"}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) onFile(file);
+            }}
+          />
+        </label>
+        {src && (
+          <button type="button" className="secondary" onClick={onClear}>
+            Remove
+          </button>
+        )}
+      </div>
     </div>
   );
 }

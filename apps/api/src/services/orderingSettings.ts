@@ -15,6 +15,15 @@ export const orderingSettingsSchema = z.object({
   freeDeliveryAboveCents: z.number().int().min(0).max(100000),
   /** ISO time online orders resume; "" = taking orders, "off" = paused until someone resumes. */
   pausedUntil: z.string(),
+  /** Public path served by the API, or empty. */
+  logoUrl: z
+    .string()
+    .max(300)
+    .refine((value) => value === "" || value.startsWith("/api/public/ordering-media/"), "Invalid logo"),
+  bannerUrl: z
+    .string()
+    .max(300)
+    .refine((value) => value === "" || value.startsWith("/api/public/ordering-media/"), "Invalid banner"),
 });
 
 export type OrderingSettings = z.infer<typeof orderingSettingsSchema>;
@@ -28,6 +37,8 @@ export const ORDERING_DEFAULTS: OrderingSettings = {
   deliveryFeeCents: 399,
   freeDeliveryAboveCents: 3000,
   pausedUntil: "",
+  logoUrl: "",
+  bannerUrl: "",
 };
 
 export async function readOrderingSettings(storeId: string): Promise<OrderingSettings> {
@@ -90,5 +101,7 @@ export function publicOrderingInfo(settings: OrderingSettings) {
       dine_in: estimateLabel(settings, "dine_in"),
       delivery: estimateLabel(settings, "delivery"),
     },
+    logoUrl: settings.logoUrl,
+    bannerUrl: settings.bannerUrl,
   };
 }

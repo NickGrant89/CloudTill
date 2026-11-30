@@ -65,6 +65,14 @@ app.use((req, res, next) => {
 app.use(orderingHostMiddleware());
 
 app.use(express.json({ limit: "2mb" }));
+app.use(
+  "/api/public/ordering-media",
+  express.static(path.resolve(__dirname, "../data/ordering-media"), {
+    maxAge: "1h",
+    fallthrough: false,
+    index: false,
+  })
+);
 app.use(express.static(path.join(__dirname, "../public")));
 
 app.get("/api/health", async (_req, res) => {
@@ -81,7 +89,7 @@ app.get("/api/health", async (_req, res) => {
     product: process.env.PRODUCT_NAME || "PurePOS",
     legalName: process.env.PRODUCT_LEGAL || "PurePOS UK",
     domain: process.env.PRODUCT_DOMAIN || "purepos.co.uk",
-    version: "0.10.129",
+    version: "0.10.130",
     database,
     storeCount,
     time: new Date().toISOString(),
