@@ -1,19 +1,24 @@
 import {
   BOGO_SLOT_LABELS,
   BOGO_STYLES,
+  HALF_AND_HALF_WIZARD_STEPS,
   bogoGroupLabel,
-  dealPizzaInches,
-  dealPizzaSlots,
+  bogoSizeSelection,
   bogoSlotModifiers,
   bogoStyleSourceName,
   bogoUnmetLabel,
   bogoVisibleGroups,
+  dealPizzaInches,
+  dealPizzaSlots,
+  halfAndHalfWizardStepForGroup,
+  isBogoHalfStyle,
   modifierListPriceCents,
   type BogoCatalogItem,
   type BogoGroup,
   type BogoModifier,
   type BogoSlot,
   type BogoStyle,
+  type HalfAndHalfWizardStepId,
 } from "@cloudtill/shared";
 import { useMemo, useState } from "react";
 
@@ -64,6 +69,7 @@ export function BogoDeal(props: {
   const [slot, setSlot] = useState<BogoSlot>(0);
   const [styles, setStyles] = useState<[BogoStyle | null, BogoStyle | null]>([null, null]);
   const [picked, setPicked] = useState<[Record<string, BogoModifier[]>, Record<string, BogoModifier[]>]>([{}, {}]);
+  const [stepId, setStepId] = useState<HalfAndHalfWizardStepId>("base");
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -71,6 +77,21 @@ export function BogoDeal(props: {
   const style = styles[slot];
   const source = style ? catalog.find((item) => item.name === bogoStyleSourceName(style)) : undefined;
   const groups = source && inches ? bogoVisibleGroups(source, inches) : [];
+  const halfMode = Boolean(style && isBogoHalfStyle(style));
+
+  const activeSteps = useMemo(() => {
+    if (!halfMode) return [];
+    return HALF_AND_HALF_WIZARD_STEPS.filter(
+      (step) => step.id !== "size" && groups.some((group) => halfAndHalfWizardStepForGroup(group.name) === step.id)
+    );
+  }, [halfMode, groups]);
+
+  const shownGroups = useMemo(() => {
+    if (!halfMode) return groups;
+    const current = activeSteps.some((step) => step.id === stepId) ? stepId : activeSteps[0]?.id;
+    if (!current) return groups;
+    return groups.filter((group) => halfAndHalfWizardStepForGroup(group.name) === current);
+  }, [halfMode, groups, activeSteps, stepId]);
 
   const slotMods = useMemo(() => {
     if (!inches) return [[], []] as const;
@@ -83,10 +104,13 @@ export function BogoDeal(props: {
     });
   }, [inches, slots, styles, catalog, picked]);
 
-  const extra = slotMods[0].reduce((sum, mod) => sum + mod.priceCents, 0) + slotMods[1].reduce((sum, mod) => sum + mod.priceCents, 0);
+  const extra =
+    slotMods[0].reduce((sum, mod) => sum + mod.priceCents, 0) +
+    slotMods[1].reduce((sum, mod) => sum + mod.priceCents, 0);
 
   function chooseStyle(next: BogoStyle) {
     setError("");
+    const sourceItem = catalog.find((entry) => entry.name === bogoStyleSourceName(next));
     setStyles((prev) => {
       if (prev[slot] === next) return prev;
       const copy: [BogoStyle | null, BogoStyle | null] = [prev[0], prev[1]];
@@ -96,9 +120,11 @@ export function BogoDeal(props: {
     setPicked((prev) => {
       if (styles[slot] === next) return prev;
       const copy: [Record<string, BogoModifier[]>, Record<string, BogoModifier[]>] = [{ ...prev[0] }, { ...prev[1] }];
-      copy[slot] = {};
+      copy[slot] =
+        inches && sourceItem && isBogoHalfStyle(next) ? bogoSizeSelection(sourceItem, inches) : {};
       return copy;
     });
+    setStepId("base");
   }
 
   function add() {
@@ -160,7 +186,12 @@ export function BogoDeal(props: {
       {slots === 2 && (
         <div className="mod-options" role="tablist" aria-label="Which pizza">
           {indexes.map((index) => (
-            <button key={index} type="button" className={`choice${slot === index ? " active" : ""}`} onClick={() => setSlot(index)}>
+            <button
+              key={index}
+              type="button"
+              className={`choice${slot === index ? " active" : ""}`}
+              onClick={() => setSlot(index)}
+            >
               <span>{BOGO_SLOT_LABELS[index]} pizza</span>
             </button>
           ))}
@@ -184,19 +215,43 @@ export function BogoDeal(props: {
           ))}
         </div>
       </div>
-      {style && source &&
-        groups.map((group) => (
+      {halfMode && activeSteps.length > 0 && (
+        <div className="mod-options" role="tablist" aria-label="Pizza steps">
+          {activeSteps.map((step) => (
+            <button
+              key={step.id}
+              type="button"
+              className={`choice${(activeSteps.some((entry) => entry.id === stepId) ? stepId : activeSteps[0]?.id) === step.id ? " active" : ""}`}
+              onClick={() => setStepId(step.id)}
+            >
+              <span>{step.title}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {style &&
+        source &&
+        shownGroups.map((group) => (
           <div key={group.id} className="mod-group">
             <h3>
               {bogoGroupLabel(style, group.name)}
-              <span>{group.minSelect > 0 ? "Required" : "Optional"}{group.maxSelect > 1 ? " · pick any" : ""}</span>
+              <span>
+                {group.minSelect > 0 ? "Required" : "Optional"}
+                {group.maxSelect > 1 ? " · pick any" : ""}
+              </span>
             </h3>
             <div className="mod-options">
               {group.modifiers.map((option) => {
                 const selected = (picked[slot][group.id] ?? []).some((row) => row.id === option.id);
                 const list = modifierListPriceCents(option.priceCents, group.name, source.name, inches);
                 const charged = slotMods[slot].find((mod) => mod.modifierId === option.id)?.priceCents;
-                const label = !selected ? (list > 0 ? `+${money(list)}` : "Included") : charged ? `+${money(charged)}` : "Included";
+                const label = !selected
+                  ? list > 0
+                    ? `+${money(list)}`
+                    : "Included"
+                  : charged
+                    ? `+${money(charged)}`
+                    : "Included";
                 return (
                   <button
                     key={option.id}

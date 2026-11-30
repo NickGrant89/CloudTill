@@ -1,5 +1,8 @@
 import { priceModifierPicks } from "./modifierPricing.js";
-import { halfAndHalfTicketGroupHeading } from "./pizzaHalfAndHalfWizard.js";
+import {
+  halfAndHalfSelectedModifierPicks,
+  halfAndHalfTicketGroupHeading,
+} from "./pizzaHalfAndHalfWizard.js";
 import { tillPizzaModGroupLabel, visiblePizzaModifierGroups } from "./pizzaTill.js";
 
 export type BogoStyle = "menu" | "half" | "cyo" | "halfCyo";
@@ -67,16 +70,23 @@ export function isDealPizzaItem(itemName: string): boolean {
   return dealPizzaInches(itemName) !== null;
 }
 
+export function isBogoHalfStyle(style: BogoStyle | null | undefined): boolean {
+  return style === "half" || style === "halfCyo";
+}
+
 export function bogoStyleSourceName(style: BogoStyle): string {
   return BOGO_STYLES.find((entry) => entry.id === style)?.sourceName ?? "";
 }
 
 export function bogoGroupLabel(style: BogoStyle, groupName: string): string {
-  if (style === "half" || style === "halfCyo") return halfAndHalfTicketGroupHeading(groupName);
+  if (isBogoHalfStyle(style)) return halfAndHalfTicketGroupHeading(groupName);
   return tillPizzaModGroupLabel(groupName);
 }
 
-function sizeModifier(groups: BogoGroup[], inches: 9 | 12 | 16): { group: BogoGroup; modifier: BogoModifier } | null {
+export function sizeModifier(
+  groups: BogoGroup[],
+  inches: 9 | 12 | 16
+): { group: BogoGroup; modifier: BogoModifier } | null {
   const group = groups.find((entry) => entry.name.trim().toLowerCase() === "size");
   if (!group) return null;
   const modifier = group.modifiers.find((option) => {
@@ -85,6 +95,16 @@ function sizeModifier(groups: BogoGroup[], inches: 9 | 12 | 16): { group: BogoGr
   });
   if (!modifier) return null;
   return { group, modifier };
+}
+
+/** Seed the locked deal size into till picker state. */
+export function bogoSizeSelection(
+  source: BogoCatalogItem,
+  inches: 9 | 12 | 16
+): Record<string, BogoModifier[]> {
+  const sized = sizeModifier(source.modifierGroups, inches);
+  if (!sized) return {};
+  return { [sized.group.id]: [sized.modifier] };
 }
 
 /** Groups for this size, without the size question. The deal button already chose the size. */
@@ -108,6 +128,26 @@ export function bogoUnmetLabel(
   return null;
 }
 
+function relabelTicketMods(
+  mods: { modifierId?: string; name: string; priceCents: number; groupName?: string }[],
+  style: BogoStyle,
+  slot: BogoSlot,
+  slots: 1 | 2
+): BogoTicketMod[] {
+  const slotLabel = BOGO_SLOT_LABELS[slot];
+  return mods
+    .filter((pick) => (pick.groupName ?? "").trim().toLowerCase() !== "size")
+    .map((pick) => {
+      const label = bogoGroupLabel(style, pick.groupName ?? "");
+      return {
+        modifierId: pick.modifierId,
+        name: pick.name,
+        priceCents: pick.priceCents,
+        groupName: slots === 1 ? label : `${slotLabel} · ${label}`,
+      };
+    });
+}
+
 export function bogoSlotModifiers(
   slot: BogoSlot,
   style: BogoStyle,
@@ -116,8 +156,23 @@ export function bogoSlotModifiers(
   selected: Record<string, BogoModifier[] | undefined>,
   slots: 1 | 2 = 2
 ): BogoTicketMod[] {
-  const visible = bogoVisibleGroups(source, inches);
   const sized = sizeModifier(source.modifierGroups, inches);
+  const withSize: Record<string, BogoModifier[] | undefined> = { ...selected };
+  if (sized && !(withSize[sized.group.id]?.length)) {
+    withSize[sized.group.id] = [sized.modifier];
+  }
+
+  if (isBogoHalfStyle(style)) {
+    const picks = halfAndHalfSelectedModifierPicks(source.name, source.modifierGroups, withSize);
+    return relabelTicketMods(
+      priceModifierPicks(source.name, source.modifierGroups, picks),
+      style,
+      slot,
+      slots
+    );
+  }
+
+  const visible = bogoVisibleGroups(source, inches);
   const picks: { modifierId?: string; name: string; groupId?: string; groupName?: string }[] = [];
   if (sized) {
     picks.push({
@@ -137,18 +192,12 @@ export function bogoSlotModifiers(
       });
     }
   }
-  const slotLabel = BOGO_SLOT_LABELS[slot];
-  return priceModifierPicks(source.name, source.modifierGroups, picks)
-    .filter((pick) => (pick.groupName ?? "").trim().toLowerCase() !== "size")
-    .map((pick) => {
-      const label = bogoGroupLabel(style, pick.groupName ?? "");
-      return {
-        modifierId: pick.modifierId,
-        name: pick.name,
-        priceCents: pick.priceCents,
-        groupName: slots === 1 ? label : `${slotLabel} · ${label}`,
-      };
-    });
+  return relabelTicketMods(
+    priceModifierPicks(source.name, source.modifierGroups, picks),
+    style,
+    slot,
+    slots
+  );
 }
 
 function slotFromGroupName(groupName: string | undefined): BogoSlot {

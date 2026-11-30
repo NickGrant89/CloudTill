@@ -22,7 +22,7 @@ import {
   withLinkedHalfAndHalfSauces,
   type HalfAndHalfWizardStepId,
 } from "@cloudtill/shared";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { money } from "./api";
 import { ModifierOptionButton } from "./ModifierOptionButton";
 import { OptionsPickerBottomBar } from "./OptionsPickerBottomBar";
@@ -71,6 +71,13 @@ export function HalfAndHalfWizard(props: {
   modifierTotal: number;
   editingLineKey: string | null;
   initialSauceLinked?: boolean;
+  /** Deal buttons already chose 9″ / 12″ / 16″ — skip the size step. */
+  lockedSizeInches?: 9 | 12 | 16 | null;
+  /** Override the top title (e.g. Buy one get one 12″ · First). */
+  title?: string;
+  /** Extra chips under the title (e.g. First / Second pizza on a deal). */
+  toolbar?: ReactNode;
+  backLabel?: string;
   chargedByModifierId: Map<string, number>;
   onChoose: (group: ModGroup, modifier: Modifier) => void;
   onChooseRemove: (group: ModGroup, modifier: Modifier, side: "left" | "right") => void;
@@ -87,6 +94,10 @@ export function HalfAndHalfWizard(props: {
     modifierTotal,
     editingLineKey,
     initialSauceLinked = true,
+    lockedSizeInches = null,
+    title,
+    toolbar,
+    backLabel,
     chargedByModifierId,
     onChoose,
     onChooseRemove,
@@ -97,10 +108,11 @@ export function HalfAndHalfWizard(props: {
   } = props;
 
   const activeSteps = useMemo(() => {
-    return HALF_AND_HALF_WIZARD_STEPS.filter((step) =>
-      item.modifierGroups.some((g) => halfAndHalfWizardStepForGroup(g.name) === step.id)
-    );
-  }, [item.modifierGroups]);
+    return HALF_AND_HALF_WIZARD_STEPS.filter((step) => {
+      if (lockedSizeInches && step.id === "size") return false;
+      return item.modifierGroups.some((g) => halfAndHalfWizardStepForGroup(g.name) === step.id);
+    });
+  }, [item.modifierGroups, lockedSizeInches]);
 
   const stepIds = useMemo(() => activeSteps.map((s) => s.id), [activeSteps]);
 
@@ -108,6 +120,7 @@ export function HalfAndHalfWizard(props: {
     if (editingLineKey) {
       return halfAndHalfFirstIncompleteStepIndex(stepIds, visibleGroups, selectedMods, initialSauceLinked);
     }
+    if (lockedSizeInches) return 0;
     const sizeIdx = stepIds.indexOf("size");
     return sizeIdx >= 0 ? sizeIdx : 0;
   });
@@ -129,13 +142,13 @@ export function HalfAndHalfWizard(props: {
   const [sauceEditSide, setSauceEditSide] = useState<"left" | "right" | null>(null);
 
   useLayoutEffect(() => {
-    if (editingLineKey) return;
+    if (editingLineKey || lockedSizeInches) return;
     const sizeIdx = stepIds.indexOf("size");
     if (sizeIdx < 0) return;
     manualStepUntilPickRef.current = sizeIdx;
     stepPinMetaRef.current = { index: sizeIdx, wasSatisfied: stepWasSatisfied(sizeIdx) };
     setStepIndex(sizeIdx);
-  }, [editingLineKey, item.id, stepIds]);
+  }, [editingLineKey, item.id, lockedSizeInches, stepIds]);
 
   function goToStep(index: number) {
     manualStepUntilPickRef.current = index;
@@ -168,6 +181,7 @@ export function HalfAndHalfWizard(props: {
     setStepIndex((i) => {
       if (
         !editingLineKey &&
+        !lockedSizeInches &&
         sizeIdx >= 0 &&
         !halfAndHalfHasExplicitSizeSelection(item.modifierGroups, selectedMods)
       ) {
@@ -189,7 +203,7 @@ export function HalfAndHalfWizard(props: {
       const need = halfAndHalfFirstIncompleteStepIndex(stepIds, visibleGroups, selectedMods, sauceLinked);
       return need > i ? need : i;
     });
-  }, [editingLineKey, item.modifierGroups, visibleGroups, selectedMods, stepIds, sauceLinked]);
+  }, [editingLineKey, item.modifierGroups, lockedSizeInches, visibleGroups, selectedMods, stepIds, sauceLinked]);
 
   const currentStep = activeSteps[stepIndex];
 
@@ -316,10 +330,13 @@ export function HalfAndHalfWizard(props: {
               onClose();
             }}
           >
-            ← {editingLineKey ? "Sale" : "Groups"}
+            ← {backLabel ?? (editingLineKey ? "Sale" : "Groups")}
           </button>
-          <div className="brand-mini">{editingLineKey ? `Edit · ${item.name}` : item.name}</div>
+          <div className="brand-mini">
+            {title ?? (editingLineKey ? `Edit · ${item.name}` : item.name)}
+          </div>
         </div>
+        {toolbar}
         <div className="chip-row modifier-tabs" role="tablist" aria-label="Half and half options">
           {activeSteps.map((step, index) => (
             <button
