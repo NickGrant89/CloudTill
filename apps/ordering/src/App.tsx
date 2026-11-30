@@ -438,7 +438,7 @@ export function App() {
   function openItem(item: Item) {
     const initial: Record<string, Modifier[]> = {};
     for (const group of item.modifierGroups) {
-      initial[group.id] = group.minSelect > 0 && group.modifiers[0] ? [group.modifiers[0]] : [];
+      initial[group.id] = [];
     }
     setPickedMods(initial);
     setModQty(1);

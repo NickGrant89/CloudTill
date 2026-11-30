@@ -731,7 +731,7 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
         }
         continue;
       }
-      initial[group.id] = group.minSelect > 0 && group.modifiers[0] ? [group.modifiers[0]] : [];
+      initial[group.id] = [];
     }
     setEditingLineKey(null);
   const normalized = normalizeHalfAndHalfRemoveSelectionState(item.name, item.modifierGroups, initial);
