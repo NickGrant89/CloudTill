@@ -9,6 +9,7 @@
     "preview": "vite preview --port 5175 --host 0.0.0.0"
   },
   "dependencies": {
+    "@cloudtill/shared": "workspace:*",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

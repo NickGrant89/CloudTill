@@ -1,4 +1,6 @@
+import { isBogoDealItem } from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
+import { BogoDeal } from "./BogoDeal";
 
 const DEFAULT_SLUG = "demo-cafe";
 const CART_KEY = "purepos.order.cart.v1";
@@ -835,7 +837,21 @@ export function App() {
           ))}
         </div>
 
-        {view === "item" && modItem ? (
+        {view === "item" && modItem && isBogoDealItem(modItem.name) ? (
+          <BogoDeal
+            item={modItem}
+            catalog={items}
+            onCancel={() => {
+              setModItem(null);
+              setView("menu");
+            }}
+            onAdd={(mods, quantity, note) => {
+              pushCartLine(modItem, mods, quantity, note);
+              setModItem(null);
+              setView("menu");
+            }}
+          />
+        ) : view === "item" && modItem ? (
           <section className="customize" aria-label={`Customize ${modItem.name}`}>
             <button type="button" className="back" onClick={() => { setModItem(null); setView("menu"); }}>
               ← Menu

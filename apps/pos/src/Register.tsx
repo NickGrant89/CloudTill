@@ -1,4 +1,5 @@
 import {
+  isBogoDealItem,
   displayModifierGroupLabel,
   groupHalfAndHalfModifierLines,
   groupModifierLines,
@@ -27,6 +28,7 @@ import {
   visiblePizzaModifierGroups,
   withLinkedHalfAndHalfSauces,
 } from "@cloudtill/shared";
+import { BogoWizard } from "./BogoWizard";
 import { HalfAndHalfWizard } from "./HalfAndHalfWizard";
 import { OptionsPickerBottomBar } from "./OptionsPickerBottomBar";
 import { ModifierOptionButton } from "./ModifierOptionButton";
@@ -996,6 +998,20 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
     }
   }
 
+  async function confirmBogoMods(
+    mods: { modifierId?: string; name: string; priceCents: number; groupName?: string }[]
+  ) {
+    if (!modifierItem) return;
+    if (editingLineKey) {
+      await saveLineModifiers(editingLineKey, mods);
+      return;
+    }
+    if (await addVariant(modifierItem, mods)) {
+      setModifierItem(null);
+      setEditingLineKey(null);
+    }
+  }
+
   async function confirmModifiers() {
     if (!modifierItem) return;
     const groups = visiblePizzaModifierGroups(modifierItem.name, modifierItem.modifierGroups, selectedMods);
@@ -1936,6 +1952,7 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
         modifierItem.name
       )
     : [];
+  const showBogoWizard = Boolean(modifierItem && isBogoDealItem(modifierItem.name));
   const showHalfAndHalfWizard = Boolean(modifierItem && isHalfAndHalfWizardItem(modifierItem.name));
   const tillPhase: "sale" | "options" | "pay" | "done" = modifierItem
     ? "options"
@@ -2131,7 +2148,18 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
         <section
           className={`panel catalog-panel${modifierItem ? " catalog-panel--options" : ""}`}
         >
-          {showHalfAndHalfWizard && modifierItem ? (
+          {showBogoWizard && modifierItem ? (
+            <BogoWizard
+              key={editingLineKey ?? `bogo-${modifierItem.id}`}
+              itemName={modifierItem.name}
+              pairPriceCents={modifierItem.variants[0]?.priceCents ?? 0}
+              catalog={items}
+              initialModifiers={editingLineKey ? ticket?.lines.find((line) => line.key === editingLineKey)?.modifiers : undefined}
+              editing={Boolean(editingLineKey)}
+              onClose={leavePizzaOptionsToGroups}
+              onConfirm={(mods) => void confirmBogoMods(mods)}
+            />
+          ) : showHalfAndHalfWizard && modifierItem ? (
             <HalfAndHalfWizard
               key={editingLineKey ?? `new-${modifierItem.id}`}
               item={modifierItem}
