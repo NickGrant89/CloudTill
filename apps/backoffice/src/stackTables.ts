@@ -7,12 +7,14 @@ function headersFor(table: HTMLTableElement) {
 }
 
 function enhanceTable(table: HTMLTableElement) {
-  if (table.classList.contains("reports-table") || table.closest(".reports-table-wrap")) return;
   if (table.closest(".modifier-option-list, .modifier-item-list, .sr-only")) return;
 
   const wrap = table.closest(".table-wrap");
-  if (wrap) wrap.classList.add("stack-cards");
-  else table.classList.add("stack-orphan");
+  if (wrap) {
+    wrap.classList.add("stack-cards");
+  } else {
+    table.classList.add("stack-orphan");
+  }
 
   table.classList.add("stack-on-phone");
 
