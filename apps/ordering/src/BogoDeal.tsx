@@ -1,5 +1,6 @@
 import {
   BOGO_SLOT_LABELS,
+  BOGO_STYLE_CHOICES,
   BOGO_STYLES,
   bogoGroupLabel,
   bogoSizeSelection,
@@ -35,11 +36,6 @@ import { PizzaStepPath, type PizzaPathStep } from "./PizzaStepPath";
 function money(cents: number) {
   return `£${(cents / 100).toFixed(2)}`;
 }
-
-/** Customer-facing pizza types — Menu/Collection deals share "Pizza"; not "Half & half toppings". */
-const ORDER_BOGO_STYLES = BOGO_STYLES.filter((entry) => entry.id !== "halfCyo").map((entry) =>
-  entry.id === "menu" ? { ...entry, label: "Pizza" } : entry
-);
 
 type CatalogItem = {
   name: string;
@@ -144,7 +140,7 @@ export function BogoDeal(props: {
         steps.push({ id: "pizza", title: "Pizza" });
       }
       if (groups.some((group) => isHalfAndHalfExtrasGroup(group.name))) {
-        steps.push({ id: "extras", title: "Extras", optional: true });
+        steps.push({ id: "extras", title: "Extra", optional: true });
       }
       if (groups.some((group) => isHalfAndHalfRemoveGroup(group.name))) {
         steps.push({ id: "remove", title: "Remove", optional: true });
@@ -464,7 +460,7 @@ export function BogoDeal(props: {
             if (!merged.length) return null;
             return (
               <div key={side} className="mod-options">
-                <p className="hh-side-label">{side === "left" ? "Left half" : "Right half"}</p>
+                <p className="hh-side-label">{side === "left" ? "LEFT" : "RIGHT"}</p>
                 {merged.map(({ group, modifier }) =>
                   renderChoice(
                     group,
@@ -495,7 +491,7 @@ export function BogoDeal(props: {
                   sauceLinked,
                 })
               ) {
-                setError("Choose both halves to continue.");
+                setError("Choose left and right pizza to continue.");
                 return;
               }
               advanceFrom("pizza");
@@ -514,6 +510,7 @@ export function BogoDeal(props: {
             if (!extras.length) return null;
             return (
               <div key={side}>
+                <p className="hh-side-label">{side === "left" ? "LEFT" : "RIGHT"}</p>
                 {extras.map((group) => (
                   <div key={group.id} className="mod-options" style={{ marginBottom: 10 }}>
                     <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "extras")}</p>
@@ -544,6 +541,7 @@ export function BogoDeal(props: {
             if (!removes.length) return null;
             return (
               <div key={side}>
+                <p className="hh-side-label">{side === "left" ? "LEFT" : "RIGHT"}</p>
                 {removes.map((group) => (
                   <div key={`${group.id}-${side}`} className="mod-options" style={{ marginBottom: 10 }}>
                     <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "remove")}</p>
@@ -599,7 +597,7 @@ export function BogoDeal(props: {
     return null;
   })();
 
-  const styleLabel = ORDER_BOGO_STYLES.find((entry) => entry.id === style)?.label;
+  const styleLabel = BOGO_STYLES.find((entry) => entry.id === style)?.label;
 
   return (
     <section className="customize" aria-label={`Customize ${props.item.name}`}>
@@ -645,7 +643,7 @@ export function BogoDeal(props: {
             <span>Required</span>
           </div>
           <div className="mod-options">
-            {ORDER_BOGO_STYLES.map((entry) => (
+            {BOGO_STYLE_CHOICES.map((entry) => (
               <button
                 key={entry.id}
                 type="button"

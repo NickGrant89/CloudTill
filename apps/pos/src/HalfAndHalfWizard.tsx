@@ -403,61 +403,78 @@ export function HalfAndHalfWizard(props: {
               </div>
             )}
           </div>
-        ) : currentStep.id === "options" ? (
+        ) : currentStep.id === "extras" ? (
           <div className="hh-halves-layout hh-options-layout">
-            {halfAndHalfRemoveGroupsForSide(stepGroups, "left").length === 0 &&
-            halfAndHalfRemoveGroupsForSide(stepGroups, "right").length === 0 &&
-            halfAndHalfColumnTailGroupsForSide(stepGroups, "left").length === 0 &&
+            {halfAndHalfColumnTailGroupsForSide(stepGroups, "left").length === 0 &&
             halfAndHalfColumnTailGroupsForSide(stepGroups, "right").length === 0 ? (
-              <p className="empty">Choose a size first — remove toppings and extras appear for 9″, 12″ or 16″.</p>
+              <p className="empty">Choose a size first — extras appear for 9″, 12″ or 16″.</p>
             ) : (
               <div className="hh-halves-columns hh-halves-columns--options">
                 {(["left", "right"] as const).map((side) => {
-                  const removeGroups = halfAndHalfRemoveGroupsForSide(stepGroups, side);
                   const columnTail = halfAndHalfColumnTailGroupsForSide(stepGroups, side);
-                  if (!removeGroups.length && !columnTail.length) return null;
+                  if (!columnTail.length) return null;
                   return (
                     <section
                       key={side}
                       className={`hh-half-col hh-half-col--${side}`}
-                      aria-label={`${side === "left" ? "Left" : "Right"} options`}
+                      aria-label={`${side === "left" ? "LEFT" : "RIGHT"} Extra`}
                     >
-                      {columnTail.length > 0 ? (
-                        <section className="hh-column-extras">
-                          <h3 className="hh-half-title hh-extras-title">
-                            {halfAndHalfWizardOptionsSectionTitle(side, "extras")}
-                          </h3>
-                          <div className="grid modifier-options-grid hh-half-grid">
-                            {columnTail.flatMap((group) =>
-                              group.modifiers.map((option) =>
-                                renderOptionTiles(group, option, () => onChoose(group, option))
-                              )
-                            )}
-                          </div>
-                        </section>
-                      ) : null}
-                      {removeGroups.length > 0 ? (
-                        <section className="hh-column-extras">
-                          <h3 className="hh-half-title hh-extras-title">
-                            {halfAndHalfWizardOptionsSectionTitle(side, "remove")}
-                          </h3>
-                          <div className="grid modifier-options-grid hh-half-grid">
-                            {removeGroups.flatMap((group) =>
-                              group.modifiers.map((option) => {
-                                const sideKey = halfAndHalfRemoveSelectionKey(group.id, side);
-                                const picked = (selectedMods[sideKey] ?? []).some((p) => p.id === option.id);
-                                return renderOptionTiles(
-                                  group,
-                                  option,
-                                  () => onChooseRemove(group, option, side),
-                                  picked,
-                                  `${sideKey}-${option.id}`
-                                );
-                              })
-                            )}
-                          </div>
-                        </section>
-                      ) : null}
+                      <h3 className="hh-half-title">{side === "left" ? "LEFT" : "RIGHT"}</h3>
+                      <section className="hh-column-extras">
+                        <h3 className="hh-half-title hh-extras-title">
+                          {halfAndHalfWizardOptionsSectionTitle(side, "extras")}
+                        </h3>
+                        <div className="grid modifier-options-grid hh-half-grid">
+                          {columnTail.flatMap((group) =>
+                            group.modifiers.map((option) =>
+                              renderOptionTiles(group, option, () => onChoose(group, option))
+                            )
+                          )}
+                        </div>
+                      </section>
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : currentStep.id === "remove" ? (
+          <div className="hh-halves-layout hh-options-layout">
+            {halfAndHalfRemoveGroupsForSide(stepGroups, "left").length === 0 &&
+            halfAndHalfRemoveGroupsForSide(stepGroups, "right").length === 0 ? (
+              <p className="empty">Choose a size first — remove toppings appear for 9″, 12″ or 16″.</p>
+            ) : (
+              <div className="hh-halves-columns hh-halves-columns--options">
+                {(["left", "right"] as const).map((side) => {
+                  const removeGroups = halfAndHalfRemoveGroupsForSide(stepGroups, side);
+                  if (!removeGroups.length) return null;
+                  return (
+                    <section
+                      key={side}
+                      className={`hh-half-col hh-half-col--${side}`}
+                      aria-label={`${side === "left" ? "LEFT" : "RIGHT"} Remove`}
+                    >
+                      <h3 className="hh-half-title">{side === "left" ? "LEFT" : "RIGHT"}</h3>
+                      <section className="hh-column-extras">
+                        <h3 className="hh-half-title hh-extras-title">
+                          {halfAndHalfWizardOptionsSectionTitle(side, "remove")}
+                        </h3>
+                        <div className="grid modifier-options-grid hh-half-grid">
+                          {removeGroups.flatMap((group) =>
+                            group.modifiers.map((option) => {
+                              const sideKey = halfAndHalfRemoveSelectionKey(group.id, side);
+                              const picked = (selectedMods[sideKey] ?? []).some((p) => p.id === option.id);
+                              return renderOptionTiles(
+                                group,
+                                option,
+                                () => onChooseRemove(group, option, side),
+                                picked,
+                                `${sideKey}-${option.id}`
+                              );
+                            })
+                          )}
+                        </div>
+                      </section>
                     </section>
                   );
                 })}

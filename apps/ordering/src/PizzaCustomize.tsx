@@ -239,19 +239,28 @@ export function PizzaCustomize(props: {
   const currentHalfStep = activeHalfSteps.some((step) => step.id === stepId) ? stepId : activeHalfSteps[0]?.id;
   const pathSteps: PizzaPathStep[] = halfMode
     ? activeHalfSteps.map((step) => {
-        const title =
-          step.id === "halves" ? "Pizza" : step.id === "options" ? "Extras / remove" : step.title;
         const groupsForStep = visible.filter((group) => halfAndHalfWizardStepForGroup(group.name) === step.id);
-        const summary = groupsForStep
-          .flatMap((group) => (picked[group.id] ?? []).map((mod) => mod.name))
-          .join(", ");
+        const summary =
+          step.id === "remove"
+            ? HALF_SIDES.flatMap((side) =>
+                halfAndHalfRemoveGroupsForSide(groupsForStep, side).flatMap((group) =>
+                  (picked[halfAndHalfRemoveSelectionKey(group.id, side)] ?? []).map((mod) => mod.name)
+                )
+              ).join(", ")
+            : groupsForStep.flatMap((group) => (picked[group.id] ?? []).map((mod) => mod.name)).join(", ");
         const done = halfAndHalfStepSatisfied({
           stepId: step.id,
           visibleGroups: visible,
           selected: picked,
           sauceLinked,
         });
-        return { id: step.id, title, summary, done, optional: step.id === "options" };
+        return {
+          id: step.id,
+          title: step.title,
+          summary,
+          done,
+          optional: step.id === "extras" || step.id === "remove",
+        };
       })
     : visible.map((group) => ({
         id: group.id,
@@ -269,7 +278,7 @@ export function PizzaCustomize(props: {
         if (!merged.length) return null;
         return (
           <div key={side} className="mod-options">
-            <p className="hh-side-label">{side === "left" ? "Left half" : "Right half"}</p>
+            <p className="hh-side-label">{side === "left" ? "LEFT" : "RIGHT"}</p>
             {merged.map(({ group, modifier }) =>
               optionButton(
                 group,
@@ -286,14 +295,14 @@ export function PizzaCustomize(props: {
         <p className="muted">Choose a size first — half options appear for 9″, 12″ or 16″.</p>
       )}
     </div>
-  ) : halfMode && currentHalfStep === "options" ? (
+  ) : halfMode && currentHalfStep === "extras" ? (
     <div className="hh-columns">
       {HALF_SIDES.map((side) => {
         const extras = halfAndHalfColumnTailGroupsForSide(stepGroups, side);
-        const removes = halfAndHalfRemoveGroupsForSide(stepGroups, side);
-        if (!extras.length && !removes.length) return null;
+        if (!extras.length) return null;
         return (
           <div key={side} className="hh-side-options">
+            <p className="hh-side-label">{side === "left" ? "LEFT" : "RIGHT"}</p>
             {extras.map((group) => (
               <div key={group.id} className="mod-options" style={{ marginBottom: 10 }}>
                 <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "extras")}</p>
@@ -307,6 +316,18 @@ export function PizzaCustomize(props: {
                 )}
               </div>
             ))}
+          </div>
+        );
+      })}
+    </div>
+  ) : halfMode && currentHalfStep === "remove" ? (
+    <div className="hh-columns">
+      {HALF_SIDES.map((side) => {
+        const removes = halfAndHalfRemoveGroupsForSide(stepGroups, side);
+        if (!removes.length) return null;
+        return (
+          <div key={side} className="hh-side-options">
+            <p className="hh-side-label">{side === "left" ? "LEFT" : "RIGHT"}</p>
             {removes.map((group) => (
               <div key={`${group.id}-${side}`} className="mod-options" style={{ marginBottom: 10 }}>
                 <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "remove")}</p>

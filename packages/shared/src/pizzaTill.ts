@@ -67,13 +67,14 @@ export function tillPizzaModGroupLabel(groupName: string): string {
   if (role === "size") return "Size";
   if (role === "pizza base") return "Base";
   if (role === "pizza sauce" || role === "pizza sauce 2") return "Sauce";
-  if (role.startsWith("right cyo")) return "Right toppings";
-  if (role.startsWith("left cyo")) return "Left toppings";
-  if (role.startsWith("right half & half pizza")) return "Right pizza";
-  if (role.startsWith("left half & half")) return "Left pizza";
-  if (role.includes("create your own")) return "Toppings";
-  if (role === "pizza options") return "Options";
-  if (/remove topping/.test(role)) return "Remove";
+  if (role.startsWith("right cyo")) return "Pizza";
+  if (role.startsWith("left cyo")) return "Pizza";
+  if (role.startsWith("right half & half pizza")) return "Pizza";
+  if (role.startsWith("left half & half")) return "Pizza";
+  if (role.includes("create your own")) return "Pizza";
+  if (role === "pizza options" || role === "options" || role === "toppings") return "Pizza";
+  if (/extra\s+topping|extras/.test(role) || /half\s*&\s*half\s*extras/i.test(n)) return "Extra";
+  if (/remove topping/.test(role) || /^remove\b/.test(role) || /^no\s+/.test(role)) return "Remove";
   const stripped = n.replace(/^(\d+)\s*(?:”|")\s*/i, "").trim();
   return stripped || n;
 }

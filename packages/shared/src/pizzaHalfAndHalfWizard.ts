@@ -17,14 +17,15 @@ export function isHalfAndHalfWizardItem(itemName: string): boolean {
   return halfAndHalfKind(itemName) !== null;
 }
 
-export type HalfAndHalfWizardStepId = "size" | "base" | "sauce" | "halves" | "options";
+export type HalfAndHalfWizardStepId = "size" | "base" | "sauce" | "halves" | "extras" | "remove";
 
 export const HALF_AND_HALF_WIZARD_STEPS: { id: HalfAndHalfWizardStepId; title: string; subtitle: string }[] = [
   { id: "size", title: "Size", subtitle: "9″, 12″ or 16″" },
   { id: "base", title: "Base", subtitle: "Pizza base" },
   { id: "sauce", title: "Sauce", subtitle: "Both halves or each side" },
-  { id: "halves", title: "Halves", subtitle: "Left then right" },
-  { id: "options", title: "Options", subtitle: "Extras then remove" },
+  { id: "halves", title: "Pizza", subtitle: "Left then right" },
+  { id: "extras", title: "Extra", subtitle: "Extra toppings" },
+  { id: "remove", title: "Remove", subtitle: "Leave toppings off" },
 ];
 
 function normRole(name: string): string {
@@ -39,8 +40,8 @@ export function halfAndHalfWizardStepForGroup(groupName: string): HalfAndHalfWiz
   if (role === "size") return "size";
   if (role === "pizza base") return "base";
   if (role === "pizza sauce" || role === "pizza sauce 2") return "sauce";
-  if (isHalfAndHalfRemoveGroup(groupName)) return "options";
-  if (isHalfAndHalfExtrasGroup(groupName)) return "options";
+  if (isHalfAndHalfRemoveGroup(groupName)) return "remove";
+  if (isHalfAndHalfExtrasGroup(groupName)) return "extras";
   if (/right/i.test(groupName) && /half/i.test(groupName)) return "halves";
   if (/left/i.test(groupName) && /half/i.test(groupName)) return "halves";
   return null;
@@ -431,17 +432,18 @@ export function halfAndHalfStepSatisfied(check: HalfAndHalfStepCheck): boolean {
     });
   }
 
-  if (stepId === "options") {
+  if (stepId === "remove") {
     return groups.every((g) => {
-      if (isHalfAndHalfRemoveGroup(g.name)) {
-        const picked = [
-          ...(selected[halfAndHalfRemoveSelectionKey(g.id, "left")] ?? []),
-          ...(selected[halfAndHalfRemoveSelectionKey(g.id, "right")] ?? []),
-        ];
-        return picked.length >= g.minSelect;
-      }
-      return (selected[g.id] ?? []).length >= g.minSelect;
+      const picked = [
+        ...(selected[halfAndHalfRemoveSelectionKey(g.id, "left")] ?? []),
+        ...(selected[halfAndHalfRemoveSelectionKey(g.id, "right")] ?? []),
+      ];
+      return picked.length >= g.minSelect;
     });
+  }
+
+  if (stepId === "extras") {
+    return groups.every((g) => (selected[g.id] ?? []).length >= g.minSelect);
   }
 
   return groups.every((g) => (selected[g.id] ?? []).length >= halfAndHalfWizardMinPicks(g, stepId));
@@ -568,13 +570,12 @@ export function halfAndHalfRemoveGroupsForSide<T extends { name: string }>(
   });
 }
 
-/** Till Options step section headings (one line per side). */
+/** Till Extra / Remove step section headings (side already shown in the column). */
 export function halfAndHalfWizardOptionsSectionTitle(
-  side: "left" | "right",
+  _side: "left" | "right",
   section: "remove" | "extras"
 ): string {
-  const half = side === "left" ? "Left" : "Right";
-  return section === "remove" ? `${half} remove` : `${half} extras`;
+  return section === "remove" ? "Remove" : "Extra";
 }
 
 /** Flatten till picker state into priced ticket rows (separate remove picks per half). */
@@ -644,6 +645,7 @@ type HalfAndHalfTicketKind = "size" | "base" | "remove" | "sauce" | "half" | "ex
 function isMenuPizzaToppingsGroup(groupName: string): boolean {
   const gn = stripDealPizzaSlotPrefix(groupName);
   const role = normRole(gn);
+  if (/^pizza$/i.test(gn)) return true;
   if (/^options$/i.test(gn) || /pizza\s+options/i.test(role) || role === "pizza options") return true;
   if (/^toppings$/i.test(gn)) return true;
   if (/create your own/i.test(gn) || /create your own/i.test(role)) return true;
@@ -733,7 +735,7 @@ const HALF_TICKET_KIND_RANK: Record<HalfAndHalfTicketKind, number> = {
 
 /**
  * Whole-pizza menu / Create your own (4 x free toppings) / Collection:
- * Size → Base → Sauce → Options/Toppings → Extras → Remove (remove last).
+ * Size → Base → Sauce → Pizza → Extra → Remove (remove last).
  */
 function menuPizzaModifierDisplayRank(groupName: string): number {
   const gn = stripDealPizzaSlotPrefix(groupName);
