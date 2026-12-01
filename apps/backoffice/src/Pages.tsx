@@ -1043,63 +1043,62 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
         )}
       </BoEditSheet>
 
-      <form className="panel-box" onSubmit={(e) => void assignToBranches(e)}>
-        <h3>Send items to branches</h3>
-        {!multiStore ? (
+      {multiStore && otherStores.length > 0 ? (
+        <form className="panel-box items-branch-panel" onSubmit={(e) => void assignToBranches(e)}>
+          <h3>Send items to branches</h3>
           <p style={{ color: "var(--muted)", marginTop: 0 }}>
-            Assigning items to branches is part of the <strong>Multi</strong> plan. Upgrade in{" "}
-            <strong>Settings → Billing</strong>.
+            Tick items below, pick branches, then send. Copies the item (and its group) onto those stores by SKU —
+            skips if already there. Opening stock on the new branch starts at 0.
           </p>
-        ) : (
-        <p style={{ color: "var(--muted)", marginTop: 0 }}>
-          Tick items below, pick branches, then send. Copies the item (and its group) onto those stores by SKU —
-          skips if already there. Opening stock on the new branch starts at 0.
+          <div className="chip-row" style={{ marginBottom: 12 }} aria-label="Destination branches">
+            {otherStores.map((s) => {
+              const on = targetStoreIds.includes(s.id);
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  className={`chip${on ? " active" : ""}`}
+                  onClick={() =>
+                    setTargetStoreIds((prev) =>
+                      on ? prev.filter((id) => id !== s.id) : [...prev, s.id]
+                    )
+                  }
+                >
+                  {s.name}
+                </button>
+              );
+            })}
+          </div>
+          <div className="toolbar">
+            <span style={{ color: "var(--muted)" }}>
+              {selectedIds.length} selected · {targetStoreIds.length} branch
+              {targetStoreIds.length === 1 ? "" : "es"}
+            </span>
+            <button type="submit" disabled={assignBusy || !selectedIds.length || !targetStoreIds.length}>
+              {assignBusy ? "Sending…" : "Send to branches"}
+            </button>
+          </div>
+          {assignMsg && <p style={{ color: "var(--muted)" }}>{assignMsg}</p>}
+        </form>
+      ) : (
+        <p className="items-branch-note">
+          {!multiStore ? (
+            <>
+              Branch copy needs the <strong>Multi</strong> plan — upgrade in <strong>Settings → Billing</strong>.
+            </>
+          ) : (
+            <>
+              Only one store here. Add another branch under <strong>Stores &amp; registers</strong> to copy items.
+            </>
+          )}
         </p>
-        )}
-        {multiStore && otherStores.length === 0 ? (
-          <p style={{ color: "var(--muted)" }}>
-            Only one store in this account. Add another branch under <strong>Stores &amp; registers</strong> first.
-          </p>
-        ) : multiStore ? (
-          <>
-            <div className="chip-row" style={{ marginBottom: 12 }} aria-label="Destination branches">
-              {otherStores.map((s) => {
-                const on = targetStoreIds.includes(s.id);
-                return (
-                  <button
-                    key={s.id}
-                    type="button"
-                    className={`chip${on ? " active" : ""}`}
-                    onClick={() =>
-                      setTargetStoreIds((prev) =>
-                        on ? prev.filter((id) => id !== s.id) : [...prev, s.id]
-                      )
-                    }
-                  >
-                    {s.name}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="toolbar">
-              <span style={{ color: "var(--muted)" }}>
-                {selectedIds.length} selected · {targetStoreIds.length} branch
-                {targetStoreIds.length === 1 ? "" : "es"}
-              </span>
-              <button type="submit" disabled={assignBusy || !selectedIds.length || !targetStoreIds.length}>
-                {assignBusy ? "Sending…" : "Send to branches"}
-              </button>
-            </div>
-          </>
-        ) : null}
-        {assignMsg && <p style={{ color: "var(--muted)" }}>{assignMsg}</p>}
-      </form>
+      )}
 
-      <div className="table-wrap stack-cards">
+      <div className="table-wrap stack-cards items-table-wrap">
         <table className="items-table stack-on-phone">
           <thead>
             <tr>
-              <th>
+              <th className="items-col-select">
                 <input
                   type="checkbox"
                   aria-label="Select all filtered items"
@@ -1108,15 +1107,15 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
                   onChange={() => toggleAllFiltered()}
                 />
               </th>
-              <th>Item</th>
-              <th>Group</th>
-              <th>Also on</th>
-              <th>SKU</th>
-              <th>Barcode</th>
-              <th>Price</th>
-              <th>Stock</th>
-              <th>Modifiers</th>
-              <th></th>
+              <th className="items-col-name">Item</th>
+              <th className="items-col-group">Group</th>
+              <th className="items-col-also">Also on</th>
+              <th className="items-col-sku">SKU</th>
+              <th className="items-col-barcode">Barcode</th>
+              <th className="items-col-price">Price</th>
+              <th className="items-col-stock">Stock</th>
+              <th className="items-col-mods">Options</th>
+              <th className="items-col-actions"></th>
             </tr>
           </thead>
           <tbody>
@@ -1130,9 +1129,16 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
             {filtered.map((item) => {
               const v = item.variants[0];
               const elsewhere = presenceByItem[item.id] ?? [];
+              const modCount = item.modifierGroups.length;
+              const modPreview = modCount
+                ? item.modifierGroups
+                    .slice(0, 3)
+                    .map((g) => g.name)
+                    .join(", ") + (modCount > 3 ? ` +${modCount - 3}` : "")
+                : "";
               return (
                 <tr key={item.id}>
-                  <td data-label="Select" className="stack-select">
+                  <td data-label="Select" className="stack-select items-col-select">
                     <input
                       type="checkbox"
                       checked={selectedIds.includes(item.id)}
@@ -1140,30 +1146,40 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
                       aria-label={`Select ${item.name}`}
                     />
                   </td>
-                  <td data-label="Item" className="stack-title">
+                  <td data-label="Item" className="stack-title items-col-name">
                     <strong>{item.name}</strong>
                     {item.isComposite && <span className="badge" style={{ marginLeft: 8 }}>Kit</span>}
                   </td>
-                  <td data-label="Group">
+                  <td data-label="Group" className="items-col-group">
                     <span className="badge">{groupName(item.categoryId)}</span>
                   </td>
-                  <td data-label="Also on" style={{ color: "var(--muted)", fontSize: "0.88rem" }}>
+                  <td data-label="Also on" className="items-col-also" style={{ color: "var(--muted)", fontSize: "0.88rem" }}>
                     {elsewhere.length
                       ? elsewhere.map((s) => s.name).join(", ")
                       : "This store only"}
                   </td>
-                  <td data-label="SKU">{v?.sku}</td>
-                  <td data-label="Barcode">{v?.barcode ?? "—"}</td>
-                  <td data-label="Price">{money(v?.priceCents ?? 0)}</td>
-                  <td data-label="Stock">
+                  <td data-label="SKU" className="items-col-sku">{v?.sku}</td>
+                  <td data-label="Barcode" className="items-col-barcode">{v?.barcode ?? "—"}</td>
+                  <td data-label="Price" className="items-col-price">{money(v?.priceCents ?? 0)}</td>
+                  <td data-label="Stock" className="items-col-stock">
                     {v?.trackStock ? v.stockQty : <span className="badge">Not tracked</span>}
                   </td>
-                  <td data-label="Modifiers">
-                    {item.modifierGroups.length
-                      ? item.modifierGroups.map((g) => g.name).join(", ")
-                      : "—"}
+                  <td data-label="Options" className="items-col-mods">
+                    {modCount ? (
+                      <button
+                        type="button"
+                        className="items-mods-btn"
+                        title={item.modifierGroups.map((g) => g.name).join(", ")}
+                        onClick={() => setEditMods({ id: item.id, name: item.name })}
+                      >
+                        <span className="badge">{modCount}</span>
+                        <span className="items-mods-preview">{modPreview}</span>
+                      </button>
+                    ) : (
+                      "—"
+                    )}
                   </td>
-                  <td data-label="" className="stack-actions" style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+                  <td data-label="" className="stack-actions items-col-actions">
                     <button type="button" className="secondary" onClick={() => openEdit(item)}>
                       Edit
                     </button>

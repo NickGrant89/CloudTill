@@ -144,6 +144,91 @@
         .controls .sep { display: none; }
       }
       .empty { color: var(--muted); padding: 12px 0; }
+      .comm-top {
+        display: grid;
+        gap: 14px;
+        margin-top: 4px;
+      }
+      @media (min-width: 900px) {
+        .comm-top {
+          grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+          align-items: stretch;
+        }
+      }
+      .comm-rules {
+        margin: 0;
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #f7fbfa;
+      }
+      .comm-rules h3 {
+        margin: 0 0 8px;
+        font-size: 0.82rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .comm-rules ul {
+        margin: 0;
+        padding-left: 1.1rem;
+        color: var(--ink);
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+      .comm-rules li + li { margin-top: 4px; }
+      .comm-owed {
+        margin: 0;
+        padding: 16px 18px;
+        border: 1px solid #9ed5cd;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #e8f7f4 0%, #f7fbfa 100%);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 4px;
+      }
+      .comm-owed .label {
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+      .comm-owed .amount {
+        font-family: Fraunces, Georgia, serif;
+        font-size: clamp(1.6rem, 3vw, 2.1rem);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+      .comm-owed .hint { color: var(--muted); font-size: 0.88rem; margin: 0; }
+      #addPerson.comm-form {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+      }
+      @media (min-width: 900px) {
+        #addPerson.comm-form {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+          gap: 12px;
+          align-items: end;
+        }
+        #addPerson.comm-form > * { flex: none; min-width: 0; }
+      }
+      .comm-empty {
+        margin-top: 16px;
+        padding: 22px 18px;
+        border: 1px dashed var(--line);
+        border-radius: 12px;
+        background: #fbfdfc;
+        text-align: center;
+      }
+      .comm-empty strong { display: block; margin-bottom: 4px; }
       .comm-scroll { overflow-x: auto; }
       .comm-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.92rem; }
       .comm-table th { color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
@@ -151,9 +236,22 @@
       .comm-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
       .comm-table .note { color: var(--muted); min-width: 180px; }
       .comm-table tr.is-owed td.num { font-weight: 800; }
-      .person { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); }
-      .owed-total { font-size: 1.15rem; margin: 12px 0 0; }
+      .person {
+        margin-top: 14px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+      }
+      .person + .person { margin-top: 12px; }
+      .person-owed {
+        margin: 10px 0 0;
+        font-size: 0.95rem;
+      }
       .controls select.salesPick { max-width: 220px; }
+      @media (min-width: 900px) {
+        .stats { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+      }
     </style>
   </head>
   <body>
@@ -184,8 +282,24 @@
           <div class="panel-head">
             <h2>Sales commission</h2>
           </div>
-          <p class="sub" id="commissionRule">10% of the monthly plan, owed the month after the customer pays. It stops when they cancel. No first-year bonus.</p>
-          <form id="addPerson" class="row" style="margin-top: 14px">
+          <div class="comm-top">
+            <div class="comm-rules">
+              <h3>How it works</h3>
+              <ul id="commissionRuleList">
+                <li>Sales people earn <strong>10%</strong> of each paid monthly plan.</li>
+                <li>It is owed the <strong>month after</strong> the customer pays.</li>
+                <li>It continues while they keep paying, and <strong>stops on cancel</strong>.</li>
+                <li>No first-year bonus.</li>
+              </ul>
+              <p class="sub hidden" id="commissionRule"></p>
+            </div>
+            <div class="comm-owed" id="commissionOwedCard">
+              <span class="label" id="commissionOwedLabel">Total owed</span>
+              <span class="amount" id="commissionOwedAmount">£0.00</span>
+              <p class="hint" id="commissionOwedHint">Add a sales person, then attach them on a business card.</p>
+            </div>
+          </div>
+          <form id="addPerson" class="row comm-form">
             <div>
               <label for="personName">Name</label>
               <input id="personName" required maxlength="80" placeholder="Sales person" autocomplete="off" />
@@ -449,16 +563,28 @@
       function renderCommission() {
         const rule = document.getElementById("commissionRule");
         const el = document.getElementById("commissionBody");
+        const owedLabel = document.getElementById("commissionOwedLabel");
+        const owedAmount = document.getElementById("commissionOwedAmount");
+        const owedHint = document.getElementById("commissionOwedHint");
         if (!commission) {
           el.innerHTML = "";
           return;
         }
-        rule.textContent = commission.rule;
+        rule.textContent = commission.rule || "";
+        owedLabel.textContent = `Total owed · ${commission.owedMonthLabel}`;
+        owedAmount.textContent = gbp(commission.totalCommissionPence);
+        owedHint.textContent = commission.paidMonthLabel
+          ? `Based on paid plans in ${commission.paidMonthLabel}`
+          : "Based on paid plans last month";
         const people = commission.salesPeople || [];
-        let html = `<p class="owed-total">Total owed in ${esc(commission.owedMonthLabel)}: ${esc(gbp(commission.totalCommissionPence))}</p>`;
         if (!people.length) {
-          html += `<p class="empty">No sales people yet. Add one, then attach them to a business below.</p>`;
+          el.innerHTML = `<div class="comm-empty">
+            <strong>No sales people yet</strong>
+            <span class="sub">Add someone above, then attach them on a business card below.</span>
+          </div>`;
+          return;
         }
+        let html = "";
         for (const person of people) {
           const contact = [person.email, person.phone].filter(Boolean).join(" · ");
           const rows = (person.lines || []).map((line) => `<tr class="${line.owed ? "is-owed" : ""}">
@@ -487,7 +613,7 @@
               </div>
             </div>
             ${table}
-            <p class="biz-meta">Owed for ${esc(person.name)} in ${esc(commission.owedMonthLabel)}: <strong>${gbp(person.totalCommissionPence)}</strong></p>
+            <p class="person-owed">Owed for ${esc(person.name)} in ${esc(commission.owedMonthLabel)}: <strong>${gbp(person.totalCommissionPence)}</strong></p>
           </div>`;
         }
         el.innerHTML = html;
