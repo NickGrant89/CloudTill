@@ -10,9 +10,9 @@ import { calcTax, lineSubtotal } from "../money.js";
 import { storeAllowsFeature } from "./billing.js";
 import { attributionEmployee } from "../company.js";
 import { randomBytes } from "node:crypto";
-import { mkdir, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { ensureOrderingMediaDir } from "../orderingMediaPath.js";
 import {
   deliveryFeeFor,
   estimateLabel,
@@ -641,8 +641,6 @@ kitchenRouter.post("/orders", async (req: AuthedRequest, res) => {
   res.status(201).json(order);
 });
 
-const orderingMediaDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../data/ordering-media");
-
 kitchenRouter.post("/ordering-image", async (req: AuthedRequest, res) => {
   if (!req.user || !["owner", "manager"].includes(req.user.role)) {
     return res.status(403).json({ error: "Only an owner or manager can change the order page." });
@@ -770,9 +768,9 @@ async function saveOrderingImage(storeId: string, kind: "logo" | "banner", dataU
       status: 400,
     });
   }
-  await mkdir(orderingMediaDir, { recursive: true });
+  const mediaDir = await ensureOrderingMediaDir();
   const filename = `${storeId}-${kind}.${ext}`;
-  await writeFile(path.join(orderingMediaDir, filename), bytes);
+  await writeFile(path.join(mediaDir, filename), bytes);
   return `/api/public/ordering-media/${filename}?v=${Date.now()}`;
 }
 

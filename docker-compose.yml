@@ -35,10 +35,13 @@ services:
       POS_PUBLIC_URL: ${POS_PUBLIC_URL:-http://localhost:8080/pos/}
       BO_PUBLIC_URL: ${BO_PUBLIC_URL:-http://localhost:8080/bo/}
       ORDERING_PUBLIC_URL: ${ORDERING_PUBLIC_URL:-http://localhost:8080/order/}
+      ORDERING_MEDIA_DIR: /data/ordering-media
     # API stays on the Docker network only so Mac `pnpm dev` can keep :4000.
     # Reach the API via gateway http://localhost:8080/api/...
     expose:
       - "4000"
+    volumes:
+      - cloudtill_ordering_media:/data/ordering-media
     depends_on:
       db:
         condition: service_healthy
@@ -54,3 +57,4 @@ services:
 
 volumes:
   cloudtill_pg:
+  cloudtill_ordering_media:
