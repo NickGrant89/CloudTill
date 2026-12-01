@@ -1141,18 +1141,32 @@ select:focus-visible {
   white-space: nowrap;
 }
 
-.offline-badge {
+.offline-badge,
+.toolbar-dark .lock-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: 0 0 auto;
   min-height: 36px;
   padding: 0 12px;
   border-radius: 999px;
   border: 1px solid rgba(244, 240, 232, 0.18);
-  background: rgba(47, 111, 78, 0.35);
-  color: #e7f3ec;
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
+  white-space: nowrap;
+  line-height: 1;
+}
+
+.offline-badge {
+  background: rgba(47, 111, 78, 0.35);
+  color: #e7f3ec;
+}
+
+.toolbar-dark .lock-btn {
+  background: rgba(244, 240, 232, 0.1);
+  color: #f4f0e8;
 }
 
 .offline-badge.is-offline {
@@ -1725,9 +1739,6 @@ select:focus-visible {
   opacity: 0.45;
 }
 
-.lock-btn {
-  flex: 0 0 auto;
-}
 
 .register-badge {
   display: inline-flex;

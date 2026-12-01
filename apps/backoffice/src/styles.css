@@ -360,11 +360,18 @@ tr:last-child td {
 
 .chip-row {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 8px;
+  align-items: center;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  padding-bottom: 2px;
 }
 
 .chip {
+  flex: 0 0 auto;
   min-height: 36px;
   padding: 0 14px;
   border-radius: 999px;
@@ -373,6 +380,7 @@ tr:last-child td {
   color: var(--ink);
   font-weight: 600;
   font-size: 0.9rem;
+  white-space: nowrap;
 }
 
 .chip.active {
@@ -385,9 +393,16 @@ tr:last-child td {
   display: none;
 }
 
+.items-group-filters {
+  margin-bottom: 12px;
+}
+
 .items-group-filters-chips {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
+  gap: 8px;
+  max-width: 100%;
+  padding: 2px 0 6px;
 }
 
 .items-group-filter-quick {
