@@ -876,6 +876,31 @@ select:focus-visible {
   line-height: 1.35;
 }
 
+.mod-list--pizza-ticket .mod-pizza-row + .mod-pizza-row {
+  margin-top: 2px;
+}
+
+.mod-list--pizza-ticket .mod-slot {
+  margin-top: 8px;
+  margin-bottom: 2px;
+  padding: 2px 8px;
+  width: fit-content;
+  border-radius: 6px;
+  background: #0f766e;
+  color: #ecfdf5;
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.mod-list--pizza-ticket .mod-pizza-row:first-child .mod-slot {
+  margin-top: 2px;
+}
+
+.mod-list--pizza-ticket .mod-name {
+  padding-left: 0.45rem;
+}
+
 .qty-controls {
   display: flex;
   gap: 6px;

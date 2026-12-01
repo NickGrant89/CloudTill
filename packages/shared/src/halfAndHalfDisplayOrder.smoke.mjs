@@ -8,6 +8,7 @@ import {
   halfAndHalfTicketGroupHeading,
   prepareHalfAndHalfLineModifiers,
   groupHalfAndHalfModifierLines,
+  groupPizzaTicketForDisplay,
 } from "../dist/pizzaHalfAndHalfWizard.js";
 import { receiptModifierLines as linesFromReceipt } from "../dist/receipt.js";
 import { halfAndHalfSelectedModifierPicks } from "../dist/pizzaHalfAndHalfWizard.js";
@@ -61,19 +62,19 @@ for (const [item, mods] of [
   const iRightHalf = roleIndex(ordered, (g) => /right/i.test(g) && /half/i.test(g) && !/extra/i.test(g) && !/sauce/i.test(g) && !/remove/i.test(g));
   const iRightExtras = roleIndex(ordered, (g) => /extras \(RIGHT half\)/i.test(g));
 
-  // Size → Base → Sauce L → Left half → Left removes → Left extras →
-  // Sauce R → Right half → Right removes → Right extras
+  // Size → Base → Sauce L → Left half → Left extras → Left removes →
+  // Sauce R → Right half → Right extras → Right removes (remove last)
   const chain = [
     iSize,
     iBase,
     iSauceL,
     iLeftHalf,
-    iLeftRem,
     iLeftExtras,
+    iLeftRem,
     iSauceR,
     iRightHalf,
-    iRightRem,
     iRightExtras,
+    iRightRem,
   ];
   for (let i = 1; i < chain.length; i++) {
     if (chain[i] === -1 || chain[i - 1] === -1) continue;
@@ -139,8 +140,8 @@ if (!priced[0]?.groupName?.includes("LEFT half")) {
 }
 
 const text = linesFromReceipt(presetMods, HALF_AND_HALF_PRESET_ITEM).join("\n");
-if (!text.includes("Remove Toppings (LEFT half)")) {
-  console.error("FAIL: receipt must show remove heading", text);
+if (!text.includes("LEFT · Remove") || !text.includes("No Jalapeno")) {
+  console.error("FAIL: receipt must show short remove label", text);
   process.exit(1);
 }
 
@@ -170,6 +171,110 @@ if (baseSatisfiedWithoutSize) {
 }
 if (halfAndHalfHasExplicitSizeSelection(visible, emptySelected)) {
   console.error("FAIL: empty state must not count as size selected");
+  process.exit(1);
+}
+
+const bogoMods = [
+  { name: "Thin Crust", groupName: "Second · Base" },
+  { name: "Thin Crust", groupName: "First · Base" },
+  { name: "Garlic Base", groupName: "Second · Sauce (LEFT half)" },
+  { name: "Tomato Base", groupName: "First · Sauce (LEFT half)" },
+  { name: "Spicy Beef Pizza", groupName: "Second · Right half" },
+  { name: "BBQ Base", groupName: "First · Sauce (RIGHT half)" },
+  { name: "Pepperoni Plus Pizza", groupName: "Second · Left half" },
+  { name: "Hawaiian Pizza", groupName: "First · Left half" },
+  { name: "Remove Green pepper", groupName: "Second · Remove Toppings (LEFT half)" },
+  { name: "Extra Olives", groupName: "First · Half & Half Extras (RIGHT half)" },
+  { name: "Remove Onion", groupName: "First · Remove Toppings (LEFT half)" },
+];
+const { mods: bogoOrdered } = prepareHalfAndHalfLineModifiers('Buy one get one 16"', bogoMods);
+const bogoLabels = bogoOrdered.map((m) => m.groupName);
+const firstIdx = bogoLabels.findIndex((g) => /^First\b/i.test(g));
+const secondIdx = bogoLabels.findIndex((g) => /^Second\b/i.test(g));
+const lastFirst = Math.max(...bogoLabels.map((g, i) => (/^First\b/i.test(g) ? i : -1)));
+const firstSecond = bogoLabels.findIndex((g) => /^Second\b/i.test(g));
+if (firstIdx < 0 || secondIdx < 0 || lastFirst >= firstSecond) {
+  console.error("FAIL: BOGO must list whole First pizza before Second", bogoLabels);
+  process.exit(1);
+}
+const firstOnly = bogoOrdered.filter((m) => /^First\b/i.test(m.groupName ?? ""));
+const fBase = firstOnly.findIndex((m) => /· Base$/i.test(m.groupName ?? ""));
+const fRem = firstOnly.findIndex((m) => /Remove/i.test(m.groupName ?? ""));
+const fSauceL = firstOnly.findIndex((m) => /Sauce \(LEFT/i.test(m.groupName ?? ""));
+const fLeft = firstOnly.findIndex((m) => /· Left half$/i.test(m.groupName ?? ""));
+const fSauceR = firstOnly.findIndex((m) => /Sauce \(RIGHT/i.test(m.groupName ?? ""));
+const fExtraR = firstOnly.findIndex((m) => /Extras \(RIGHT/i.test(m.groupName ?? ""));
+// Half order within First: Base → Sauce L → Left → Left remove → Sauce R → Right extras
+const firstChain = [fBase, fSauceL, fLeft, fRem, fSauceR, fExtraR];
+for (let i = 1; i < firstChain.length; i++) {
+  if (firstChain[i] === -1 || firstChain[i - 1] === -1) continue;
+  if (firstChain[i] <= firstChain[i - 1]) {
+    console.error("FAIL: First pizza half order", firstOnly.map((m) => m.groupName), firstChain);
+    process.exit(1);
+  }
+}
+
+// Create your own (4 x free toppings) / Collection menu — not half-style.
+const menuBogoMods = [
+  { name: "Remove Olives", groupName: "First · Remove" },
+  { name: "Deep Crust", groupName: "First · Base" },
+  { name: "Chicken Tandoori", groupName: "First · Toppings" },
+  { name: "Tomato Base", groupName: "First · Sauce" },
+  { name: "Thin Crust", groupName: "Second · Base" },
+  { name: "BBQ Base", groupName: "Second · Sauce" },
+  { name: "Doner Meat", groupName: "Second · Create Your Own (4 x Free Toppings)" },
+  { name: "Remove Ham", groupName: "Second · Remove" },
+];
+const { mods: menuBogoOrdered } = prepareHalfAndHalfLineModifiers('Buy one get one 12"', menuBogoMods);
+const menuBogoLabels = menuBogoOrdered.map((m) => `${m.groupName}|${m.name}`);
+const expectMenuBogo = [
+  "First · Base|Deep Crust",
+  "First · Sauce|Tomato Base",
+  "First · Toppings|Chicken Tandoori",
+  "First · Remove|Remove Olives",
+  "Second · Base|Thin Crust",
+  "Second · Sauce|BBQ Base",
+  "Second · Create Your Own (4 x Free Toppings)|Doner Meat",
+  "Second · Remove|Remove Ham",
+];
+if (menuBogoLabels.join("\n") !== expectMenuBogo.join("\n")) {
+  console.error("FAIL: CYO/menu BOGO order", menuBogoLabels);
+  process.exit(1);
+}
+
+const collectionMods = [
+  { name: "Remove Chicken", groupName: "Remove Toppings" },
+  { name: "Hawaiian Pizza", groupName: "Pizza Options" },
+  { name: "Tomato Base", groupName: "Pizza Sauce" },
+  { name: "Thin Crust", groupName: "Pizza Base" },
+];
+const { mods: collectionOrdered } = prepareHalfAndHalfLineModifiers('Collection 12"', collectionMods);
+const collectionLabels = collectionOrdered.map((m) => m.groupName);
+if (
+  collectionLabels.join("|") !==
+  "Pizza Base|Pizza Sauce|Pizza Options|Remove Toppings"
+) {
+  console.error("FAIL: Collection menu order", collectionLabels);
+  process.exit(1);
+}
+
+const readable = groupPizzaTicketForDisplay('Buy one get one 16"', bogoMods);
+if (!readable?.length) {
+  console.error("FAIL: readable pizza ticket rows missing");
+  process.exit(1);
+}
+const readableText = readable.map((r) => `${r.slotLabel ?? ""}|${r.label}|${r.names.join(",")}`);
+if (!readableText[0]?.startsWith("FIRST|Base|")) {
+  console.error("FAIL: readable ticket should start FIRST Base", readableText);
+  process.exit(1);
+}
+if (!readable.some((r) => r.slotLabel === "SECOND" && r.label === "Base")) {
+  console.error("FAIL: readable ticket needs SECOND Base", readableText);
+  process.exit(1);
+}
+const receipt = linesFromReceipt(bogoMods, 'Buy one get one 16"').join("\n");
+if (!receipt.includes("-- FIRST --") || !receipt.includes("LEFT · Sauce")) {
+  console.error("FAIL: printable ticket should use short section labels", receipt);
   process.exit(1);
 }
 
