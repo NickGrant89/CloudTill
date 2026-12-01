@@ -683,6 +683,219 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.pizza-flow {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.pizza-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pizza-path-chip,
+.pizza-slot-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.pizza-path-chip.current,
+.pizza-slot-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.pizza-path-chip.done {
+  color: var(--ink);
+}
+
+.pizza-path-chip.todo {
+  opacity: 0.7;
+}
+
+.pizza-slot-row {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.pizza-step-done {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.pizza-step-done:hover:not(:disabled) {
+  background: #f7f4f0;
+  color: var(--ink);
+}
+
+.pizza-step-done-title {
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.pizza-step-done-summary {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pizza-step-done-edit {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+
+.pizza-step-open {
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.pizza-step-open-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.pizza-step-open-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.pizza-step-open-head span {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--bg);
+  border-radius: 999px;
+  padding: 4px 8px;
+}
+
+.pizza-path-next {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.pizza-step-next {
+  width: 100%;
+  margin-top: 8px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.hh-side-label {
+  margin: 0 0 6px;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
+.mode-gate {
+  margin: 8px 0 24px;
+  padding: 22px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+
+.delivery-postcode-gate .place-btn {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.delivery-postcode-gate .back {
+  margin-bottom: 8px;
+}
+
+.mode-gate h2 {
+  margin: 0 0 6px;
+  letter-spacing: -0.03em;
+}
+
+.mode-choices {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.mode-choice {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  text-align: left;
+  width: 100%;
+  min-height: 72px;
+  padding: 16px 18px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid transparent;
+}
+
+.mode-choice:hover:not(:disabled) {
+  background: #f7f4f0;
+  color: var(--ink);
+}
+
+.mode-choice strong {
+  font-size: 1.08rem;
+}
+
+.mode-choice span {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.delivery-area-bar {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.delivery-area-msg {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.delivery-area-msg.ok {
+  color: var(--ok);
+}
+
 .mod-options { display: grid; gap: 8px; }
 
 .pizza-steps {
@@ -960,6 +1173,47 @@ textarea:focus-visible {
   padding: 0;
   color: var(--muted);
   font-size: 0.88rem;
+}
+
+.mod-ticket {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.mod-ticket-row {
+  display: grid;
+  gap: 2px;
+}
+
+.mod-ticket-slot {
+  margin-top: 6px;
+  padding: 4px 0 2px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.mod-ticket-row:first-child .mod-ticket-slot {
+  margin-top: 0;
+  border-top: none;
+  padding-top: 0;
+}
+
+.mod-ticket-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mod-ticket-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
 }
 
 .mod-list .mod-group {

@@ -6,6 +6,7 @@ export * from "./modifierPricing.js";
 export * from "./pizzaTill.js";
 export * from "./pizzaHalfAndHalfWizard.js";
 export * from "./bogoDeal.js";
+export * from "./deliveryAreas.js";
 export * from "./textPayMessage.js";
 
 export const ROLES = ["owner", "manager", "cashier"] as const;

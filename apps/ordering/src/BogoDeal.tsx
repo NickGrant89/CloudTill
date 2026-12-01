@@ -1,7 +1,6 @@
 import {
   BOGO_SLOT_LABELS,
   BOGO_STYLES,
-  HALF_AND_HALF_WIZARD_STEPS,
   bogoGroupLabel,
   bogoSizeSelection,
   bogoSlotModifiers,
@@ -12,7 +11,6 @@ import {
   dealPizzaSlots,
   halfAndHalfColumnGroupsForSide,
   halfAndHalfColumnTailGroupsForSide,
-  halfAndHalfFirstIncompleteStepIndex,
   halfAndHalfMergedColumnOptions,
   halfAndHalfRemoveGroupsForSide,
   halfAndHalfRemoveSelectionKey,
@@ -20,20 +18,28 @@ import {
   halfAndHalfWizardOptionsSectionTitle,
   halfAndHalfWizardStepForGroup,
   isBogoHalfStyle,
+  isHalfAndHalfExtrasGroup,
+  isHalfAndHalfRemoveGroup,
   modifierListPriceCents,
+  tillPizzaModGroupLabel,
   withLinkedHalfAndHalfSauces,
   type BogoCatalogItem,
   type BogoGroup,
   type BogoModifier,
   type BogoSlot,
   type BogoStyle,
-  type HalfAndHalfWizardStepId,
 } from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
+import { PizzaStepPath, type PizzaPathStep } from "./PizzaStepPath";
 
 function money(cents: number) {
   return `£${(cents / 100).toFixed(2)}`;
 }
+
+/** Customer-facing pizza types — Menu/Collection deals share "Pizza"; not "Half & half toppings". */
+const ORDER_BOGO_STYLES = BOGO_STYLES.filter((entry) => entry.id !== "halfCyo").map((entry) =>
+  entry.id === "menu" ? { ...entry, label: "Pizza" } : entry
+);
 
 type CatalogItem = {
   name: string;
@@ -88,6 +94,12 @@ function togglePick(group: BogoGroup, current: BogoModifier[], option: BogoModif
 }
 
 const HALF_SIDES = ["left", "right"] as const;
+type FlowStepId = "base" | "sauce" | "pizza" | "extras" | "remove" | `group:${string}`;
+
+function namesSummary(mods: BogoModifier[] | undefined) {
+  if (!mods?.length) return "";
+  return mods.map((mod) => mod.name).join(", ");
+}
 
 export function BogoDeal(props: {
   item: { name: string; description?: string | null; color: string; variants: { priceCents: number }[] };
@@ -104,7 +116,8 @@ export function BogoDeal(props: {
   const [styles, setStyles] = useState<[BogoStyle | null, BogoStyle | null]>([null, null]);
   const [picked, setPicked] = useState<[Record<string, BogoModifier[]>, Record<string, BogoModifier[]>]>([{}, {}]);
   const [sauceLinked, setSauceLinked] = useState(true);
-  const [stepId, setStepId] = useState<HalfAndHalfWizardStepId>("base");
+  const [stepId, setStepId] = useState<FlowStepId>("base");
+  const [editingStyle, setEditingStyle] = useState(true);
   const [qty, setQty] = useState(1);
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
@@ -117,27 +130,50 @@ export function BogoDeal(props: {
   }, [source, inches]);
   const halfMode = Boolean(style && isBogoHalfStyle(style));
 
-  const activeSteps = useMemo(() => {
-    if (!halfMode) return [];
-    return HALF_AND_HALF_WIZARD_STEPS.filter(
-      (step) => step.id !== "size" && groups.some((group) => halfAndHalfWizardStepForGroup(group.name) === step.id)
-    );
-  }, [halfMode, groups]);
+  const flowSteps = useMemo(() => {
+    if (!style || !groups.length) return [] as { id: FlowStepId; title: string; optional?: boolean }[];
+    if (halfMode) {
+      const steps: { id: FlowStepId; title: string; optional?: boolean }[] = [];
+      if (groups.some((group) => halfAndHalfWizardStepForGroup(group.name) === "base")) {
+        steps.push({ id: "base", title: "Base" });
+      }
+      if (groups.some((group) => halfAndHalfWizardStepForGroup(group.name) === "sauce")) {
+        steps.push({ id: "sauce", title: "Sauce" });
+      }
+      if (groups.some((group) => halfAndHalfWizardStepForGroup(group.name) === "halves")) {
+        steps.push({ id: "pizza", title: "Pizza" });
+      }
+      if (groups.some((group) => isHalfAndHalfExtrasGroup(group.name))) {
+        steps.push({ id: "extras", title: "Extras", optional: true });
+      }
+      if (groups.some((group) => isHalfAndHalfRemoveGroup(group.name))) {
+        steps.push({ id: "remove", title: "Remove", optional: true });
+      }
+      return steps;
+    }
+    return groups.map((group) => ({
+      id: `group:${group.id}` as FlowStepId,
+      title: tillPizzaModGroupLabel(group.name),
+      optional: group.minSelect <= 0,
+    }));
+  }, [style, groups, halfMode]);
 
   useEffect(() => {
-    if (!halfMode || !activeSteps.length) return;
-    const ids = activeSteps.map((step) => step.id);
-    const need = halfAndHalfFirstIncompleteStepIndex(ids, groups, picked[slot], sauceLinked);
-    const next = ids[need] ?? ids[0];
-    if (next && !ids.includes(stepId)) setStepId(next);
-  }, [halfMode, activeSteps, groups, picked, slot, sauceLinked, stepId]);
+    if (!flowSteps.length) return;
+    if (!flowSteps.some((step) => step.id === stepId)) {
+      setStepId(flowSteps[0]!.id);
+    }
+  }, [flowSteps, stepId]);
 
-  const shownGroups = useMemo(() => {
-    if (!halfMode) return groups;
-    const current = activeSteps.some((step) => step.id === stepId) ? stepId : activeSteps[0]?.id;
-    if (!current) return groups;
-    return groups.filter((group) => halfAndHalfWizardStepForGroup(group.name) === current);
-  }, [halfMode, groups, activeSteps, stepId]);
+  useEffect(() => {
+    setEditingStyle(!styles[slot]);
+    const chosen = styles[slot];
+    if (!chosen) return;
+    if (isBogoHalfStyle(chosen)) setStepId("base");
+    else if (groups[0]) setStepId(`group:${groups[0].id}`);
+    // only when switching First/Second slot
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [slot]);
 
   const slotMods = useMemo(() => {
     if (!inches) return [[], []] as const;
@@ -153,6 +189,75 @@ export function BogoDeal(props: {
   const extra =
     slotMods[0].reduce((sum, mod) => sum + mod.priceCents, 0) +
     slotMods[1].reduce((sum, mod) => sum + mod.priceCents, 0);
+
+  function stepDone(id: FlowStepId): boolean {
+    if (halfMode) {
+      if (id === "base") {
+        return halfAndHalfStepSatisfied({
+          stepId: "base",
+          visibleGroups: groups,
+          selected: picked[slot],
+          sauceLinked,
+        });
+      }
+      if (id === "sauce") {
+        return halfAndHalfStepSatisfied({
+          stepId: "sauce",
+          visibleGroups: groups,
+          selected: picked[slot],
+          sauceLinked,
+        });
+      }
+      if (id === "pizza") {
+        return halfAndHalfStepSatisfied({
+          stepId: "halves",
+          visibleGroups: groups,
+          selected: picked[slot],
+          sauceLinked,
+        });
+      }
+      if (id === "extras" || id === "remove") return true;
+      return false;
+    }
+    if (!id.startsWith("group:")) return false;
+    const groupId = id.slice(6);
+    const group = groups.find((entry) => entry.id === groupId);
+    if (!group) return false;
+    return (picked[slot][group.id]?.length ?? 0) >= group.minSelect;
+  }
+
+  function stepSummary(id: FlowStepId): string {
+    if (halfMode) {
+      if (id === "base") {
+        const group = groups.find((entry) => halfAndHalfWizardStepForGroup(entry.name) === "base");
+        return namesSummary(group ? picked[slot][group.id] : undefined);
+      }
+      if (id === "sauce") {
+        const group = groups.find((entry) => halfAndHalfWizardStepForGroup(entry.name) === "sauce");
+        return namesSummary(group ? picked[slot][group.id] : undefined);
+      }
+      if (id === "pizza") {
+        const parts = HALF_SIDES.map((side) => {
+          const column = halfAndHalfColumnGroupsForSide(groups, side);
+          const names = column.flatMap((group) => (picked[slot][group.id] ?? []).map((mod) => mod.name));
+          return names.length ? `${side === "left" ? "L" : "R"} ${names.join("/")}` : "";
+        }).filter(Boolean);
+        return parts.join(" · ");
+      }
+      return "";
+    }
+    if (!id.startsWith("group:")) return "";
+    const group = groups.find((entry) => entry.id === id.slice(6));
+    return namesSummary(group ? picked[slot][group.id] : undefined);
+  }
+
+  const pathSteps: PizzaPathStep[] = flowSteps.map((step) => ({
+    id: step.id,
+    title: step.title,
+    optional: step.optional,
+    done: stepDone(step.id),
+    summary: stepSummary(step.id),
+  }));
 
   function firstPizzaComplete() {
     if (slots === 1) return true;
@@ -177,20 +282,19 @@ export function BogoDeal(props: {
     setError("");
     const sourceItem = catalog.find((entry) => entry.name === bogoStyleSourceName(next));
     setStyles((prev) => {
-      if (prev[slot] === next) return prev;
       const copy: [BogoStyle | null, BogoStyle | null] = [prev[0], prev[1]];
       copy[slot] = next;
       return copy;
     });
     setPicked((prev) => {
-      if (styles[slot] === next) return prev;
       const copy: [Record<string, BogoModifier[]>, Record<string, BogoModifier[]>] = [{ ...prev[0] }, { ...prev[1] }];
       copy[slot] =
         inches && sourceItem && isBogoHalfStyle(next) ? bogoSizeSelection(sourceItem, inches) : {};
       return copy;
     });
-    setStepId("base");
     setSauceLinked(true);
+    setEditingStyle(false);
+    setStepId("base");
   }
 
   function setSlotPick(updater: (current: Record<string, BogoModifier[]>) => Record<string, BogoModifier[]>) {
@@ -200,6 +304,24 @@ export function BogoDeal(props: {
       if (halfMode) next = withLinkedHalfAndHalfSauces(groups, next, sauceLinked);
       copy[slot] = next;
       return copy;
+    });
+  }
+
+  function advanceFrom(id: FlowStepId) {
+    const index = flowSteps.findIndex((step) => step.id === id);
+    const next = flowSteps[index + 1];
+    if (next) setStepId(next.id);
+  }
+
+  function pickOption(group: BogoGroup, option: BogoModifier, after?: FlowStepId) {
+    setError("");
+    setSlotPick((current) => {
+      const selected = togglePick(group, current[group.id] ?? [], option);
+      const next = { ...current, [group.id]: selected };
+      if (group.maxSelect <= 1 && selected.length >= Math.max(1, group.minSelect) && after) {
+        queueMicrotask(() => advanceFrom(after));
+      }
+      return next;
     });
   }
 
@@ -213,6 +335,7 @@ export function BogoDeal(props: {
       const which = slots === 1 ? "pizza" : `${BOGO_SLOT_LABELS[index].toLowerCase()} pizza`;
       if (!chosen) {
         setSlot(index);
+        setEditingStyle(true);
         setError(`Choose what the ${which} is.`);
         return;
       }
@@ -224,21 +347,18 @@ export function BogoDeal(props: {
       }
       const visible = bogoVisibleGroups(item, inches);
       if (isBogoHalfStyle(chosen)) {
-        const steps = HALF_AND_HALF_WIZARD_STEPS.filter(
-          (step) => step.id !== "size" && visible.some((group) => halfAndHalfWizardStepForGroup(group.name) === step.id)
-        );
-        for (const step of steps) {
+        for (const check of ["base", "sauce", "halves"] as const) {
           if (
             !halfAndHalfStepSatisfied({
-              stepId: step.id,
+              stepId: check,
               visibleGroups: visible,
               selected: picked[index],
               sauceLinked: index === slot ? sauceLinked : true,
             })
           ) {
             setSlot(index);
-            setStepId(step.id);
-            setError(`Choose ${step.title.toLowerCase()} for the ${which}.`);
+            setStepId(check === "halves" ? "pizza" : check);
+            setError(`Choose ${check === "halves" ? "pizza" : check} for the ${which}.`);
             return;
           }
         }
@@ -262,7 +382,224 @@ export function BogoDeal(props: {
     );
   }
 
-  const currentStep = activeSteps.some((step) => step.id === stepId) ? stepId : activeSteps[0]?.id;
+  function renderChoice(group: BogoGroup, option: BogoModifier, selected: boolean, onPick: () => void, key?: string) {
+    const list = modifierListPriceCents(option.priceCents, group.name, source?.name ?? "", inches);
+    const charged = slotMods[slot].find((mod) => mod.modifierId === option.id)?.priceCents;
+    const label = !selected
+      ? list > 0
+        ? `+${money(list)}`
+        : "Included"
+      : charged
+        ? `+${money(charged)}`
+        : "Included";
+    return (
+      <button key={key ?? option.id} type="button" className={`choice${selected ? " active" : ""}`} onClick={onPick}>
+        <span>{option.name}</span>
+        <span>{label}</span>
+      </button>
+    );
+  }
+
+  const openBody = (() => {
+    if (!style || !source) return null;
+    if (halfMode && stepId === "base") {
+      const group = groups.find((entry) => halfAndHalfWizardStepForGroup(entry.name) === "base");
+      if (!group) return <p className="muted">No base options.</p>;
+      return (
+        <div className="mod-options">
+          {group.modifiers.map((option) =>
+            renderChoice(
+              group,
+              option,
+              (picked[slot][group.id] ?? []).some((row) => row.id === option.id),
+              () => pickOption(group, option, "base")
+            )
+          )}
+        </div>
+      );
+    }
+    if (halfMode && stepId === "sauce") {
+      const sauceGroups = groups.filter((entry) => halfAndHalfWizardStepForGroup(entry.name) === "sauce");
+      return (
+        <>
+          <label className="sauce-link">
+            <input
+              type="checkbox"
+              checked={sauceLinked}
+              onChange={(event) => {
+                const linked = event.target.checked;
+                setSauceLinked(linked);
+                if (linked) setSlotPick((current) => withLinkedHalfAndHalfSauces(groups, current, true));
+              }}
+            />
+            Apply sauce to both halves
+          </label>
+          {sauceGroups.map((group) => (
+            <div key={group.id} className="mod-options" style={{ marginBottom: 8 }}>
+              {!sauceLinked && (
+                <p className="muted" style={{ margin: "0 0 6px" }}>
+                  {bogoGroupLabel(style, group.name)}
+                </p>
+              )}
+              {group.modifiers.map((option) =>
+                renderChoice(
+                  group,
+                  option,
+                  (picked[slot][group.id] ?? []).some((row) => row.id === option.id),
+                  () => pickOption(group, option, sauceLinked ? "sauce" : undefined)
+                )
+              )}
+            </div>
+          ))}
+        </>
+      );
+    }
+    if (halfMode && stepId === "pizza") {
+      const halfGroups = groups.filter((entry) => halfAndHalfWizardStepForGroup(entry.name) === "halves");
+      return (
+        <div className="hh-columns">
+          {HALF_SIDES.map((side) => {
+            const columnGroups = halfAndHalfColumnGroupsForSide(halfGroups, side);
+            const merged = halfAndHalfMergedColumnOptions(columnGroups);
+            if (!merged.length) return null;
+            return (
+              <div key={side} className="mod-options">
+                <p className="hh-side-label">{side === "left" ? "Left half" : "Right half"}</p>
+                {merged.map(({ group, modifier }) =>
+                  renderChoice(
+                    group,
+                    modifier,
+                    (picked[slot][group.id] ?? []).some((row) => row.id === modifier.id),
+                    () => {
+                      setError("");
+                      setSlotPick((current) => ({
+                        ...current,
+                        [group.id]: togglePick(group, current[group.id] ?? [], modifier),
+                      }));
+                    },
+                    `${group.id}-${modifier.id}`
+                  )
+                )}
+              </div>
+            );
+          })}
+          <button
+            type="button"
+            className="secondary pizza-step-next"
+            onClick={() => {
+              if (
+                !halfAndHalfStepSatisfied({
+                  stepId: "halves",
+                  visibleGroups: groups,
+                  selected: picked[slot],
+                  sauceLinked,
+                })
+              ) {
+                setError("Choose both halves to continue.");
+                return;
+              }
+              advanceFrom("pizza");
+            }}
+          >
+            Continue
+          </button>
+        </div>
+      );
+    }
+    if (halfMode && stepId === "extras") {
+      return (
+        <div className="hh-columns">
+          {HALF_SIDES.map((side) => {
+            const extras = halfAndHalfColumnTailGroupsForSide(groups, side);
+            if (!extras.length) return null;
+            return (
+              <div key={side}>
+                {extras.map((group) => (
+                  <div key={group.id} className="mod-options" style={{ marginBottom: 10 }}>
+                    <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "extras")}</p>
+                    {group.modifiers.map((option) =>
+                      renderChoice(
+                        group,
+                        option,
+                        (picked[slot][group.id] ?? []).some((row) => row.id === option.id),
+                        () => pickOption(group, option)
+                      )
+                    )}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+          <button type="button" className="secondary pizza-step-next" onClick={() => advanceFrom("extras")}>
+            Continue
+          </button>
+        </div>
+      );
+    }
+    if (halfMode && stepId === "remove") {
+      return (
+        <div className="hh-columns">
+          {HALF_SIDES.map((side) => {
+            const removes = halfAndHalfRemoveGroupsForSide(groups, side);
+            if (!removes.length) return null;
+            return (
+              <div key={side}>
+                {removes.map((group) => (
+                  <div key={`${group.id}-${side}`} className="mod-options" style={{ marginBottom: 10 }}>
+                    <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "remove")}</p>
+                    {group.modifiers.map((option) => {
+                      const key = halfAndHalfRemoveSelectionKey(group.id, side);
+                      return renderChoice(
+                        group,
+                        option,
+                        (picked[slot][key] ?? []).some((row) => row.id === option.id),
+                        () => {
+                          setError("");
+                          setSlotPick((current) => ({
+                            ...current,
+                            [key]: togglePick(
+                              { ...group, maxSelect: group.maxSelect || 99 },
+                              current[key] ?? [],
+                              option
+                            ),
+                          }));
+                        },
+                        `${key}-${option.id}`
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            );
+          })}
+        </div>
+      );
+    }
+    if (!halfMode && stepId.startsWith("group:")) {
+      const group = groups.find((entry) => entry.id === stepId.slice(6));
+      if (!group) return null;
+      return (
+        <div className="mod-options">
+          {group.modifiers.map((option) =>
+            renderChoice(
+              group,
+              option,
+              (picked[slot][group.id] ?? []).some((row) => row.id === option.id),
+              () => pickOption(group, option, stepId)
+            )
+          )}
+          {group.minSelect <= 0 && (
+            <button type="button" className="secondary pizza-step-next" onClick={() => advanceFrom(stepId)}>
+              Continue
+            </button>
+          )}
+        </div>
+      );
+    }
+    return null;
+  })();
+
+  const styleLabel = ORDER_BOGO_STYLES.find((entry) => entry.id === style)?.label;
 
   return (
     <section className="customize" aria-label={`Customize ${props.item.name}`}>
@@ -274,245 +611,60 @@ export function BogoDeal(props: {
         <div>
           <h2>{props.item.name}</h2>
           <p className="muted">
-            {slots === 2
-              ? "Whole first pizza, then whole second. Half & half is left then right."
-              : "One pizza. Menu, half & half, or create your own. Size is already set."}
+            {slots === 2 ? "Finish the first pizza, then the second." : "Build this pizza one step at a time."}
           </p>
           <p className="price-lg">{money(pair + extra)}</p>
         </div>
       </div>
+
       {slots === 2 && (
-        <div className="mod-options" role="tablist" aria-label="Which pizza">
+        <div className="pizza-slot-row" role="tablist" aria-label="Which pizza">
           {indexes.map((index) => (
             <button
               key={index}
               type="button"
-              className={`choice${slot === index ? " active" : ""}`}
+              className={`pizza-slot-chip${slot === index ? " active" : ""}`}
               onClick={() => chooseSlot(index)}
             >
-              <span>{BOGO_SLOT_LABELS[index]} pizza</span>
+              {BOGO_SLOT_LABELS[index]}
             </button>
           ))}
         </div>
       )}
-      <div className="mod-group">
-        <h3>
-          {slots === 1 ? "Pizza" : `${BOGO_SLOT_LABELS[slot]} pizza`}
-          <span>Required</span>
-        </h3>
-        <div className="mod-options">
-          {BOGO_STYLES.map((entry) => (
-            <button
-              key={entry.id}
-              type="button"
-              className={`choice${style === entry.id ? " active" : ""}`}
-              onClick={() => chooseStyle(entry.id)}
-            >
-              <span>{entry.label}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-      {halfMode && activeSteps.length > 0 && (
-        <div className="mod-options pizza-steps" role="tablist" aria-label="Pizza steps">
-          {activeSteps.map((step) => (
-            <button
-              key={step.id}
-              type="button"
-              className={`choice${currentStep === step.id ? " active" : ""}`}
-              onClick={() => setStepId(step.id)}
-            >
-              <span>{step.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {halfMode && currentStep === "sauce" && (
-        <label className="sauce-link">
-          <input
-            type="checkbox"
-            checked={sauceLinked}
-            onChange={(event) => {
-              const linked = event.target.checked;
-              setSauceLinked(linked);
-              if (linked) {
-                setSlotPick((current) => withLinkedHalfAndHalfSauces(groups, current, true));
-              }
-            }}
-          />
-          Apply sauce to both halves
-        </label>
-      )}
-      {halfMode && currentStep === "halves" ? (
-        <div className="hh-columns">
-          {HALF_SIDES.map((side) => {
-            const columnGroups = halfAndHalfColumnGroupsForSide(shownGroups, side);
-            const merged = halfAndHalfMergedColumnOptions(columnGroups);
-            if (!merged.length) return null;
-            return (
-              <div key={side} className="mod-group">
-                <h3>
-                  {side === "left" ? "Left half" : "Right half"}
-                  <span>Required</span>
-                </h3>
-                <div className="mod-options">
-                  {merged.map(({ group, modifier }) => {
-                    const selected = (picked[slot][group.id] ?? []).some((row) => row.id === modifier.id);
-                    const list = modifierListPriceCents(modifier.priceCents, group.name, source?.name ?? "", inches);
-                    const charged = slotMods[slot].find((mod) => mod.modifierId === modifier.id)?.priceCents;
-                    const label = !selected
-                      ? list > 0
-                        ? `+${money(list)}`
-                        : "Included"
-                      : charged
-                        ? `+${money(charged)}`
-                        : "Included";
-                    return (
-                      <button
-                        key={`${group.id}-${modifier.id}`}
-                        type="button"
-                        className={`choice${selected ? " active" : ""}`}
-                        onClick={() => {
-                          setError("");
-                          setSlotPick((current) => ({
-                            ...current,
-                            [group.id]: togglePick(group, current[group.id] ?? [], modifier),
-                          }));
-                        }}
-                      >
-                        <span>{modifier.name}</span>
-                        <span>{label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : halfMode && currentStep === "options" ? (
-        <div className="hh-columns">
-          {HALF_SIDES.map((side) => {
-            const extras = halfAndHalfColumnTailGroupsForSide(shownGroups, side);
-            const removes = halfAndHalfRemoveGroupsForSide(shownGroups, side);
-            if (!extras.length && !removes.length) return null;
-            return (
-              <div key={side} className="hh-side-options">
-                {extras.map((group) => (
-                  <div key={group.id} className="mod-group">
-                    <h3>
-                      {halfAndHalfWizardOptionsSectionTitle(side, "extras")}
-                      <span>Optional</span>
-                    </h3>
-                    <div className="mod-options">
-                      {group.modifiers.map((option) => {
-                        const selected = (picked[slot][group.id] ?? []).some((row) => row.id === option.id);
-                        return (
-                          <button
-                            key={option.id}
-                            type="button"
-                            className={`choice${selected ? " active" : ""}`}
-                            onClick={() => {
-                              setError("");
-                              setSlotPick((current) => ({
-                                ...current,
-                                [group.id]: togglePick(group, current[group.id] ?? [], option),
-                              }));
-                            }}
-                          >
-                            <span>{option.name}</span>
-                            <span>Optional</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-                {removes.map((group) => (
-                  <div key={`${group.id}-${side}`} className="mod-group">
-                    <h3>
-                      {halfAndHalfWizardOptionsSectionTitle(side, "remove")}
-                      <span>Optional</span>
-                    </h3>
-                    <div className="mod-options">
-                      {group.modifiers.map((option) => {
-                        const key = halfAndHalfRemoveSelectionKey(group.id, side);
-                        const selected = (picked[slot][key] ?? []).some((row) => row.id === option.id);
-                        return (
-                          <button
-                            key={`${key}-${option.id}`}
-                            type="button"
-                            className={`choice${selected ? " active" : ""}`}
-                            onClick={() => {
-                              setError("");
-                              setSlotPick((current) => ({
-                                ...current,
-                                [key]: togglePick(
-                                  { ...group, maxSelect: group.maxSelect || 99 },
-                                  current[key] ?? [],
-                                  option
-                                ),
-                              }));
-                            }}
-                          >
-                            <span>{option.name}</span>
-                            <span>Optional</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
-        </div>
+
+      {style && !editingStyle ? (
+        <button type="button" className="pizza-step-done" onClick={() => setEditingStyle(true)}>
+          <span className="pizza-step-done-title">{slots === 1 ? "Pizza" : `${BOGO_SLOT_LABELS[slot]} pizza`}</span>
+          <span className="pizza-step-done-summary">{styleLabel}</span>
+          <span className="pizza-step-done-edit">Change</span>
+        </button>
       ) : (
-        style &&
-        source &&
-        shownGroups.map((group) => (
-          <div key={group.id} className="mod-group">
-            <h3>
-              {bogoGroupLabel(style, group.name)}
-              <span>
-                {group.minSelect > 0 ? "Required" : "Optional"}
-                {group.maxSelect > 1 ? " · pick any" : ""}
-              </span>
-            </h3>
-            <div className="mod-options">
-              {group.modifiers.map((option) => {
-                const selected = (picked[slot][group.id] ?? []).some((row) => row.id === option.id);
-                const list = modifierListPriceCents(option.priceCents, group.name, source.name, inches);
-                const charged = slotMods[slot].find((mod) => mod.modifierId === option.id)?.priceCents;
-                const label = !selected
-                  ? list > 0
-                    ? `+${money(list)}`
-                    : "Included"
-                  : charged
-                    ? `+${money(charged)}`
-                    : "Included";
-                return (
-                  <button
-                    key={option.id}
-                    type="button"
-                    className={`choice${selected ? " active" : ""}`}
-                    onClick={() => {
-                      setError("");
-                      setSlotPick((current) => ({
-                        ...current,
-                        [group.id]: togglePick(group, current[group.id] ?? [], option),
-                      }));
-                    }}
-                  >
-                    <span>{option.name}</span>
-                    <span>{label}</span>
-                  </button>
-                );
-              })}
-            </div>
+        <div className="pizza-step-open">
+          <div className="pizza-step-open-head">
+            <h3>{slots === 1 ? "Pizza" : `${BOGO_SLOT_LABELS[slot]} pizza`}</h3>
+            <span>Required</span>
           </div>
-        ))
+          <div className="mod-options">
+            {ORDER_BOGO_STYLES.map((entry) => (
+              <button
+                key={entry.id}
+                type="button"
+                className={`choice${style === entry.id ? " active" : ""}`}
+                onClick={() => chooseStyle(entry.id)}
+              >
+                <span>{entry.label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
       )}
+
+      {style && !editingStyle && pathSteps.length > 0 && (
+        <PizzaStepPath steps={pathSteps} currentId={stepId} onSelect={(id) => setStepId(id as FlowStepId)}>
+          {openBody}
+        </PizzaStepPath>
+      )}
+
       <label className="field">
         <span>Special request</span>
         <input value={note} onChange={(event) => setNote(event.target.value)} placeholder="Well done, no onions…" />

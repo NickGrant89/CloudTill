@@ -1,9 +1,22 @@
 import { z } from "zod";
+import { sanitizeDeliveryAreas, type DeliveryArea } from "@cloudtill/shared";
 import { prisma } from "../db.js";
 import { writeSetting } from "./deliveryOrder.js";
 
 /** Per-store online ordering setup, stored as one JSON Setting row. */
 const SETTINGS_KEY = "ordering.settings";
+
+const deliveryAreaSchema = z.object({
+  id: z.string().min(1).max(40),
+  name: z.string().min(1).max(80),
+  enabled: z.boolean(),
+  ruleType: z.enum(["postcode", "radius"]),
+  postcodes: z.array(z.string().max(12)).max(80),
+  radiusMiles: z.number().min(0.5).max(50),
+  centerPostcode: z.string().max(12),
+  feeCents: z.number().int().min(0).max(5000),
+  minimumCents: z.number().int().min(0).max(100000),
+});
 
 export const orderingSettingsSchema = z.object({
   pickupEnabled: z.boolean(),
@@ -24,6 +37,8 @@ export const orderingSettingsSchema = z.object({
     .string()
     .max(300)
     .refine((value) => value === "" || value.startsWith("/api/public/ordering-media/"), "Invalid banner"),
+  /** Named delivery zones with postcode or radius rules. Empty = any address (legacy). */
+  deliveryAreas: z.array(deliveryAreaSchema).max(40),
 });
 
 export type OrderingSettings = z.infer<typeof orderingSettingsSchema>;
@@ -39,21 +54,35 @@ export const ORDERING_DEFAULTS: OrderingSettings = {
   pausedUntil: "",
   logoUrl: "",
   bannerUrl: "",
+  deliveryAreas: [],
 };
 
 export async function readOrderingSettings(storeId: string): Promise<OrderingSettings> {
   const row = await prisma.setting.findUnique({ where: { storeId_key: { storeId, key: SETTINGS_KEY } } });
   if (!row?.value) return { ...ORDERING_DEFAULTS };
   try {
-    const parsed = orderingSettingsSchema.partial().safeParse(JSON.parse(row.value));
-    return { ...ORDERING_DEFAULTS, ...(parsed.success ? parsed.data : {}) };
+    const raw = JSON.parse(row.value) as Record<string, unknown>;
+    const parsed = orderingSettingsSchema.partial().safeParse({
+      ...raw,
+      deliveryAreas: sanitizeDeliveryAreas(raw.deliveryAreas),
+    });
+    const merged = { ...ORDERING_DEFAULTS, ...(parsed.success ? parsed.data : {}) };
+    merged.deliveryAreas = sanitizeDeliveryAreas(merged.deliveryAreas);
+    return merged;
   } catch {
     return { ...ORDERING_DEFAULTS };
   }
 }
 
 export async function writeOrderingSettings(storeId: string, patch: Partial<OrderingSettings>) {
-  const next = { ...(await readOrderingSettings(storeId)), ...patch };
+  const current = await readOrderingSettings(storeId);
+  const next: OrderingSettings = {
+    ...current,
+    ...patch,
+    deliveryAreas: sanitizeDeliveryAreas(
+      patch.deliveryAreas !== undefined ? patch.deliveryAreas : current.deliveryAreas
+    ) as DeliveryArea[],
+  };
   await writeSetting(storeId, SETTINGS_KEY, JSON.stringify(next));
   return next;
 }
@@ -103,5 +132,6 @@ export function publicOrderingInfo(settings: OrderingSettings) {
     },
     logoUrl: settings.logoUrl,
     bannerUrl: settings.bannerUrl,
+    deliveryAreasConfigured: settings.deliveryAreas.length > 0,
   };
 }

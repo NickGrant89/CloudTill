@@ -21,6 +21,7 @@ import {
   type HalfAndHalfWizardStepId,
 } from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
+import { PizzaStepPath, type PizzaPathStep } from "./PizzaStepPath";
 
 function money(cents: number) {
   return `£${(cents / 100).toFixed(2)}`;
@@ -235,6 +236,141 @@ export function PizzaCustomize(props: {
 
   if (!pizzaMode) return null;
 
+  const currentHalfStep = activeHalfSteps.some((step) => step.id === stepId) ? stepId : activeHalfSteps[0]?.id;
+  const pathSteps: PizzaPathStep[] = halfMode
+    ? activeHalfSteps.map((step) => {
+        const title =
+          step.id === "halves" ? "Pizza" : step.id === "options" ? "Extras / remove" : step.title;
+        const groupsForStep = visible.filter((group) => halfAndHalfWizardStepForGroup(group.name) === step.id);
+        const summary = groupsForStep
+          .flatMap((group) => (picked[group.id] ?? []).map((mod) => mod.name))
+          .join(", ");
+        const done = halfAndHalfStepSatisfied({
+          stepId: step.id,
+          visibleGroups: visible,
+          selected: picked,
+          sauceLinked,
+        });
+        return { id: step.id, title, summary, done, optional: step.id === "options" };
+      })
+    : visible.map((group) => ({
+        id: group.id,
+        title: tillPizzaModGroupLabel(group.name),
+        summary: (picked[group.id] ?? []).map((mod) => mod.name).join(", "),
+        done: (picked[group.id]?.length ?? 0) >= group.minSelect,
+        optional: group.minSelect <= 0,
+      }));
+
+  const openBody = halfMode && currentHalfStep === "halves" ? (
+    <div className="hh-columns">
+      {HALF_SIDES.map((side) => {
+        const columnGroups = halfAndHalfColumnGroupsForSide(stepGroups, side);
+        const merged = halfAndHalfMergedColumnOptions(columnGroups);
+        if (!merged.length) return null;
+        return (
+          <div key={side} className="mod-options">
+            <p className="hh-side-label">{side === "left" ? "Left half" : "Right half"}</p>
+            {merged.map(({ group, modifier }) =>
+              optionButton(
+                group,
+                modifier,
+                (picked[group.id] ?? []).some((row) => row.id === modifier.id),
+                () => choose(group, modifier),
+                `${group.id}-${modifier.id}`
+              )
+            )}
+          </div>
+        );
+      })}
+      {!HALF_SIDES.some((side) => halfAndHalfColumnGroupsForSide(stepGroups, side).length) && (
+        <p className="muted">Choose a size first — half options appear for 9″, 12″ or 16″.</p>
+      )}
+    </div>
+  ) : halfMode && currentHalfStep === "options" ? (
+    <div className="hh-columns">
+      {HALF_SIDES.map((side) => {
+        const extras = halfAndHalfColumnTailGroupsForSide(stepGroups, side);
+        const removes = halfAndHalfRemoveGroupsForSide(stepGroups, side);
+        if (!extras.length && !removes.length) return null;
+        return (
+          <div key={side} className="hh-side-options">
+            {extras.map((group) => (
+              <div key={group.id} className="mod-options" style={{ marginBottom: 10 }}>
+                <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "extras")}</p>
+                {group.modifiers.map((option) =>
+                  optionButton(
+                    group,
+                    option,
+                    (picked[group.id] ?? []).some((row) => row.id === option.id),
+                    () => choose(group, option)
+                  )
+                )}
+              </div>
+            ))}
+            {removes.map((group) => (
+              <div key={`${group.id}-${side}`} className="mod-options" style={{ marginBottom: 10 }}>
+                <p className="hh-side-label">{halfAndHalfWizardOptionsSectionTitle(side, "remove")}</p>
+                {group.modifiers.map((option) => {
+                  const key = halfAndHalfRemoveSelectionKey(group.id, side);
+                  return optionButton(
+                    group,
+                    option,
+                    (picked[key] ?? []).some((row) => row.id === option.id),
+                    () => chooseRemove(group, option, side),
+                    `${key}-${option.id}`
+                  );
+                })}
+              </div>
+            ))}
+          </div>
+        );
+      })}
+    </div>
+  ) : halfMode ? (
+    <>
+      {currentHalfStep === "sauce" && (
+        <label className="sauce-link">
+          <input
+            type="checkbox"
+            checked={sauceLinked}
+            onChange={(event) => {
+              const linked = event.target.checked;
+              setSauceLinked(linked);
+              if (linked) setPicked((prev) => withLinkedHalfAndHalfSauces(visible, prev, true));
+            }}
+          />
+          Apply sauce to both halves
+        </label>
+      )}
+      <div className="mod-options">
+        {stepGroups.flatMap((group) =>
+          group.modifiers.map((option) =>
+            optionButton(
+              group,
+              option,
+              (picked[group.id] ?? []).some((row) => row.id === option.id),
+              () => choose(group, option),
+              `${group.id}-${option.id}`
+            )
+          )
+        )}
+      </div>
+    </>
+  ) : activeGroup ? (
+    <div className="mod-options">
+      {activeGroup.modifiers.map((option) =>
+        optionButton(
+          activeGroup,
+          option,
+          (picked[activeGroup.id] ?? []).some((row) => row.id === option.id),
+          () => choose(activeGroup, option)
+        )
+      )}
+    </div>
+  ) : (
+    <p className="muted">Choose a size to see the rest of the pizza options.</p>
+  );
+
   return (
     <section className="customize" aria-label={`Customize ${item.name}`}>
       <button type="button" className="back" onClick={props.onCancel}>
@@ -245,183 +381,24 @@ export function PizzaCustomize(props: {
         <div>
           <h2>{item.name}</h2>
           {item.description && <p className="muted">{item.description}</p>}
-          <p className="muted">
-            {halfMode
-              ? "Size → base → sauce → left half → right half → extras → remove"
-              : "Size → base → sauce → pizza → extras → remove"}
-          </p>
+          <p className="muted">One step at a time — tap a finished step to change it.</p>
           <p className="price-lg">{money(unit)}</p>
         </div>
       </div>
 
-      {halfMode && activeHalfSteps.length > 0 && (
-        <div className="mod-options pizza-steps" role="tablist" aria-label="Pizza steps">
-          {activeHalfSteps.map((step) => (
-            <button
-              key={step.id}
-              type="button"
-              className={`choice${(activeHalfSteps.some((entry) => entry.id === stepId) ? stepId : activeHalfSteps[0]?.id) === step.id ? " active" : ""}`}
-              onClick={() => setStepId(step.id)}
-            >
-              <span>{step.title}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {!halfMode && visible.length > 1 && (
-        <div className="mod-options pizza-steps" role="tablist" aria-label="Pizza steps">
-          {visible.map((group) => (
-            <button
-              key={group.id}
-              type="button"
-              className={`choice${activeGroup?.id === group.id ? " active" : ""}`}
-              onClick={() => setGroupId(group.id)}
-            >
-              <span>{tillPizzaModGroupLabel(group.name)}</span>
-            </button>
-          ))}
-        </div>
-      )}
-
-      {halfMode && (activeHalfSteps.some((step) => step.id === stepId) ? stepId : activeHalfSteps[0]?.id) === "halves" ? (
-        <div className="hh-columns">
-          {HALF_SIDES.map((side) => {
-            const columnGroups = halfAndHalfColumnGroupsForSide(stepGroups, side);
-            const merged = halfAndHalfMergedColumnOptions(columnGroups);
-            if (!merged.length) return null;
-            return (
-              <div key={side} className="mod-group">
-                <h3>
-                  {side === "left" ? "Left half" : "Right half"}
-                  <span>Required</span>
-                </h3>
-                <div className="mod-options">
-                  {merged.map(({ group, modifier }) =>
-                    optionButton(
-                      group,
-                      modifier,
-                      (picked[group.id] ?? []).some((row) => row.id === modifier.id),
-                      () => choose(group, modifier),
-                      `${group.id}-${modifier.id}`
-                    )
-                  )}
-                </div>
-              </div>
-            );
-          })}
-          {!HALF_SIDES.some((side) => halfAndHalfColumnGroupsForSide(stepGroups, side).length) && (
-            <p className="muted">Choose a size first — half options appear for 9″, 12″ or 16″.</p>
-          )}
-        </div>
-      ) : halfMode && (activeHalfSteps.some((step) => step.id === stepId) ? stepId : activeHalfSteps[0]?.id) === "options" ? (
-        <div className="hh-columns">
-          {HALF_SIDES.map((side) => {
-            const extras = halfAndHalfColumnTailGroupsForSide(stepGroups, side);
-            const removes = halfAndHalfRemoveGroupsForSide(stepGroups, side);
-            if (!extras.length && !removes.length) return null;
-            return (
-              <div key={side} className="hh-side-options">
-                {extras.map((group) => (
-                  <div key={group.id} className="mod-group">
-                    <h3>
-                      {halfAndHalfWizardOptionsSectionTitle(side, "extras")}
-                      <span>Optional</span>
-                    </h3>
-                    <div className="mod-options">
-                      {group.modifiers.map((option) =>
-                        optionButton(
-                          group,
-                          option,
-                          (picked[group.id] ?? []).some((row) => row.id === option.id),
-                          () => choose(group, option)
-                        )
-                      )}
-                    </div>
-                  </div>
-                ))}
-                {removes.map((group) => (
-                  <div key={`${group.id}-${side}`} className="mod-group">
-                    <h3>
-                      {halfAndHalfWizardOptionsSectionTitle(side, "remove")}
-                      <span>Optional</span>
-                    </h3>
-                    <div className="mod-options">
-                      {group.modifiers.map((option) => {
-                        const key = halfAndHalfRemoveSelectionKey(group.id, side);
-                        return optionButton(
-                          group,
-                          option,
-                          (picked[key] ?? []).some((row) => row.id === option.id),
-                          () => chooseRemove(group, option, side),
-                          `${key}-${option.id}`
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            );
-          })}
-        </div>
-      ) : halfMode ? (
-        <>
-          {(activeHalfSteps.some((step) => step.id === stepId) ? stepId : activeHalfSteps[0]?.id) === "sauce" && (
-            <label className="sauce-link">
-              <input
-                type="checkbox"
-                checked={sauceLinked}
-                onChange={(event) => {
-                  const linked = event.target.checked;
-                  setSauceLinked(linked);
-                  if (linked) setPicked((prev) => withLinkedHalfAndHalfSauces(visible, prev, true));
-                }}
-              />
-              Apply sauce to both halves
-            </label>
-          )}
-          {stepGroups.map((group) => (
-            <div key={group.id} className="mod-group">
-              <h3>
-                {tillPizzaModGroupLabel(group.name)}
-                <span>{group.minSelect > 0 ? "Required" : "Optional"}</span>
-              </h3>
-              <div className="mod-options">
-                {group.modifiers.map((option) =>
-                  optionButton(
-                    group,
-                    option,
-                    (picked[group.id] ?? []).some((row) => row.id === option.id),
-                    () => choose(group, option)
-                  )
-                )}
-              </div>
-            </div>
-          ))}
-        </>
-      ) : activeGroup ? (
-        <div className="mod-group">
-          <h3>
-            {tillPizzaModGroupLabel(activeGroup.name)}
-            <span>
-              {activeGroup.minSelect > 0 ? "Required" : "Optional"}
-              {activeGroup.maxSelect > 1 ? " · pick any" : ""}
-              {(activeGroup.freeSelect ?? 0) > 0 ? ` · ${activeGroup.freeSelect} free` : ""}
-            </span>
-          </h3>
-          <div className="mod-options">
-            {activeGroup.modifiers.map((option) =>
-              optionButton(
-                activeGroup,
-                option,
-                (picked[activeGroup.id] ?? []).some((row) => row.id === option.id),
-                () => choose(activeGroup, option)
-              )
-            )}
-          </div>
-        </div>
+      {pathSteps.length > 0 ? (
+        <PizzaStepPath
+          steps={pathSteps}
+          currentId={halfMode ? currentHalfStep || pathSteps[0]!.id : activeGroup?.id || pathSteps[0]!.id}
+          onSelect={(id) => {
+            if (halfMode) setStepId(id as HalfAndHalfWizardStepId);
+            else setGroupId(id);
+          }}
+        >
+          {openBody}
+        </PizzaStepPath>
       ) : (
-        <p className="muted">Choose a size to see the rest of the pizza options.</p>
+        openBody
       )}
 
       <label className="field">

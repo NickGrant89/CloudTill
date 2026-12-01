@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
-import { upgradeBillingHint } from "@cloudtill/shared";
+import {
+  DELIVERY_AREA_DEFAULTS,
+  newDeliveryAreaId,
+  sanitizeDeliveryArea,
+  upgradeBillingHint,
+  type DeliveryArea,
+} from "@cloudtill/shared";
 import { api, money } from "./api";
 
 type DeliveryChannelId = "justeat" | "deliveroo" | "ubereats" | "hungrypanda" | "foodhub" | "generic";
@@ -32,6 +38,7 @@ type OrderingSettings = {
   paused: boolean;
   logoUrl: string;
   bannerUrl: string;
+  deliveryAreas: DeliveryArea[];
 };
 
 function OnlineOrderingPanel() {
@@ -40,7 +47,7 @@ function OnlineOrderingPanel() {
   const [msg, setMsg] = useState("");
 
   function fill(next: OrderingSettings) {
-    setS(next);
+    setS({ ...next, deliveryAreas: next.deliveryAreas ?? [] });
     setDraft({
       prep: String(next.prepMinutes),
       delivery: String(next.deliveryMinutes),
@@ -165,6 +172,11 @@ function OnlineOrderingPanel() {
         {s.prepMinutes + s.deliveryMinutes}–{s.prepMinutes + s.deliveryMinutes + 10} min.
         {msg && <strong style={{ marginLeft: 8, color: "var(--ink, inherit)" }}>{msg}</strong>}
       </p>
+      <DeliveryAreasEditor
+        areas={s.deliveryAreas ?? []}
+        fallbackFeeCents={s.deliveryFeeCents}
+        onSave={(deliveryAreas) => void save({ deliveryAreas }, "Delivery areas saved")}
+      />
       <h4 style={{ margin: "18px 0 6px" }}>Order page look</h4>
       <p style={{ color: "var(--muted)", marginTop: 0 }}>
         The logo sits beside the shop name. The banner is the wide photo across the top of the order page.
@@ -185,6 +197,170 @@ function OnlineOrderingPanel() {
           onFile={(file) => void uploadImage("banner", file)}
           onClear={() => void save({ bannerUrl: "" }, "Banner removed")}
         />
+      </div>
+    </div>
+  );
+}
+
+function DeliveryAreasEditor({
+  areas,
+  fallbackFeeCents,
+  onSave,
+}: {
+  areas: DeliveryArea[];
+  fallbackFeeCents: number;
+  onSave: (areas: DeliveryArea[]) => void;
+}) {
+  const [draft, setDraft] = useState<DeliveryArea[]>(areas);
+  useEffect(() => setDraft(areas), [areas]);
+
+  function update(id: string, patch: Partial<DeliveryArea>) {
+    setDraft((prev) => prev.map((area) => (area.id === id ? { ...area, ...patch } : area)));
+  }
+
+  function addArea() {
+    setDraft((prev) => [
+      ...prev,
+      {
+        id: newDeliveryAreaId(),
+        name: `Area ${prev.length + 1}`,
+        ...DELIVERY_AREA_DEFAULTS,
+        feeCents: fallbackFeeCents,
+      },
+    ]);
+  }
+
+  return (
+    <div style={{ marginTop: 18 }}>
+      <h4 style={{ margin: "0 0 6px" }}>Delivery areas</h4>
+      <p style={{ color: "var(--muted)", marginTop: 0 }}>
+        Add the areas you deliver to. Customers must pick Delivery, Eat in, or Collection before the menu. Delivery
+        only works inside an enabled area (postcode prefixes or a radius with postcodes). Leave empty to allow any
+        address at the default delivery fee above.
+      </p>
+      <div style={{ display: "grid", gap: 12 }}>
+        {draft.map((area) => (
+          <div key={area.id} className="panel-box" style={{ margin: 0, padding: 14 }}>
+            <div className="toolbar" style={{ marginBottom: 8, alignItems: "center" }}>
+              <input
+                aria-label="Area name"
+                value={area.name}
+                onChange={(e) => update(area.id, { name: e.target.value })}
+                style={{ flex: 1, minWidth: 140, fontWeight: 700 }}
+              />
+              <label className="check-row" style={{ margin: 0 }}>
+                <input
+                  type="checkbox"
+                  checked={area.enabled}
+                  onChange={(e) => update(area.id, { enabled: e.target.checked })}
+                />
+                On
+              </label>
+              <button
+                type="button"
+                className="secondary"
+                onClick={() => setDraft((prev) => prev.filter((row) => row.id !== area.id))}
+              >
+                Remove
+              </button>
+            </div>
+            <div className="toolbar" style={{ alignItems: "flex-end", marginBottom: 8 }}>
+              <div className="field" style={{ margin: 0 }}>
+                <label>Rule</label>
+                <select
+                  value={area.ruleType}
+                  onChange={(e) =>
+                    update(area.id, { ruleType: e.target.value === "radius" ? "radius" : "postcode" })
+                  }
+                >
+                  <option value="postcode">Postcodes</option>
+                  <option value="radius">Radius + postcodes</option>
+                </select>
+              </div>
+              <div className="field" style={{ margin: 0 }}>
+                <label>Charge (£)</label>
+                <input
+                  inputMode="decimal"
+                  style={{ width: 90 }}
+                  value={(area.feeCents / 100).toFixed(2)}
+                  onChange={(e) =>
+                    update(area.id, { feeCents: Math.round((parseFloat(e.target.value) || 0) * 100) })
+                  }
+                />
+              </div>
+              <div className="field" style={{ margin: 0 }}>
+                <label>Minimum (£)</label>
+                <input
+                  inputMode="decimal"
+                  style={{ width: 90 }}
+                  value={(area.minimumCents / 100).toFixed(2)}
+                  onChange={(e) =>
+                    update(area.id, { minimumCents: Math.round((parseFloat(e.target.value) || 0) * 100) })
+                  }
+                />
+              </div>
+              {area.ruleType === "radius" && (
+                <>
+                  <div className="field" style={{ margin: 0 }}>
+                    <label>Miles</label>
+                    <input
+                      inputMode="decimal"
+                      style={{ width: 70 }}
+                      value={String(area.radiusMiles)}
+                      onChange={(e) => update(area.id, { radiusMiles: parseFloat(e.target.value) || 3 })}
+                    />
+                  </div>
+                  <div className="field" style={{ margin: 0 }}>
+                    <label>Centre postcode</label>
+                    <input
+                      style={{ width: 110 }}
+                      value={area.centerPostcode}
+                      placeholder="LU1 1AA"
+                      onChange={(e) => update(area.id, { centerPostcode: e.target.value })}
+                    />
+                  </div>
+                </>
+              )}
+            </div>
+            <div className="field" style={{ margin: 0 }}>
+              <label>Postcodes / outcodes</label>
+              <textarea
+                rows={2}
+                value={area.postcodes.join(", ")}
+                placeholder="LU1, LU2, LU3"
+                onChange={(e) =>
+                  update(area.id, {
+                    postcodes: e.target.value
+                      .split(/[\n,]+/)
+                      .map((part) => part.trim())
+                      .filter(Boolean),
+                  })
+                }
+              />
+              <span style={{ color: "var(--muted)", fontSize: "0.85rem" }}>
+                {area.ruleType === "radius"
+                  ? `Shown as within ${area.radiusMiles} miles of ${area.centerPostcode || "the shop"}. Matching still uses the postcodes listed (add every outcode you cover).`
+                  : "Customers whose postcode starts with one of these can order delivery here."}
+              </span>
+            </div>
+          </div>
+        ))}
+      </div>
+      <div className="toolbar" style={{ marginTop: 10 }}>
+        <button type="button" className="secondary" onClick={addArea}>
+          Add area
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            const cleaned = draft
+              .map((row) => sanitizeDeliveryArea(row))
+              .filter((row): row is DeliveryArea => Boolean(row));
+            onSave(cleaned);
+          }}
+        >
+          Save areas
+        </button>
       </div>
     </div>
   );

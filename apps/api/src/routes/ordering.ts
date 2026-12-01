@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { receiptModifierLines } from "@cloudtill/shared";
+import {
+  checkDeliveryArea,
+  prepareHalfAndHalfLineModifiers,
+  publicDeliveryAreas,
+  receiptModifierLines,
+} from "@cloudtill/shared";
 import { buildKitchenTicketText, queueKitchenPrintJob } from "../kitchenTicket.js";
 import { owned } from "../tenant.js";
 import { soldOutItemIds } from "../services/soldOut.js";
@@ -113,7 +118,52 @@ publicOrderingRouter.get("/stores/:slug/menu", async (req, res) => {
       feeCents: settings.deliveryFeeCents,
       freeAboveCents: settings.freeDeliveryAboveCents,
       estimateMinutes: estimateLabel(settings, "delivery"),
+      areasConfigured: settings.deliveryAreas.length > 0,
+      areas: publicDeliveryAreas(settings.deliveryAreas),
     },
+  });
+});
+
+/** Check whether a postcode is inside an enabled delivery area (and the basket meets its minimum). */
+publicOrderingRouter.post("/stores/:slug/delivery-check", async (req, res) => {
+  const store = await resolveStore(req.params.slug);
+  if (!store) return res.status(404).json({ error: "Store not found" });
+  const body = z
+    .object({
+      postcode: z.string().max(16).default(""),
+      subtotalCents: z.number().int().min(0).max(5_000_000).default(0),
+    })
+    .parse(req.body ?? {});
+  const settings = await readOrderingSettings(store.id);
+  if (!settings.deliveryEnabled) {
+    return res.status(409).json({ ok: false, reason: "disabled", message: "Delivery isn't available right now." });
+  }
+  const check = checkDeliveryArea({
+    areas: settings.deliveryAreas,
+    postcode: body.postcode,
+    subtotalCents: body.subtotalCents,
+    fallbackFeeCents: deliveryFeeFor(settings, body.subtotalCents),
+  });
+  if (!check.ok) {
+    return res.json({
+      ok: false,
+      reason: check.reason,
+      message: check.message,
+      feeCents: check.area?.feeCents,
+      minimumCents: check.area?.minimumCents,
+      areaName: check.area?.name,
+    });
+  }
+  const freeAbove = settings.freeDeliveryAboveCents;
+  const feeCents = body.subtotalCents >= freeAbove && freeAbove > 0 ? 0 : check.feeCents;
+  res.json({
+    ok: true,
+    areaId: check.area.id,
+    areaName: check.area.name,
+    feeCents,
+    minimumCents: check.minimumCents,
+    freeAboveCents: freeAbove,
+    estimateMinutes: estimateLabel(settings, "delivery"),
   });
 });
 
@@ -131,6 +181,7 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       customerEmail: z.string().email().optional(),
       fulfillment: z.enum(["pickup", "dine_in", "delivery"]).default("pickup"),
       deliveryAddress: z.string().optional(),
+      deliveryPostcode: z.string().optional(),
       deliveryUnit: z.string().optional(),
       deliveryInstructions: z.string().optional(),
       note: z.string().optional(),
@@ -179,6 +230,9 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     }
     if (!body.customerPhone?.trim()) {
       return res.status(400).json({ error: "Phone is required for delivery" });
+    }
+    if (settings.deliveryAreas.length > 0 && !body.deliveryPostcode?.trim()) {
+      return res.status(400).json({ error: "Postcode is required for delivery" });
     }
   }
 
@@ -245,7 +299,15 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       });
     }
     mods.sort((a, b) => a.groupOrder - b.groupOrder || a.groupId.localeCompare(b.groupId) || a.optionOrder - b.optionOrder);
-    const modSum = mods.reduce((s, m) => s + m.priceCents, 0);
+    const ticketMods = prepareHalfAndHalfLineModifiers(
+      variant.item.name,
+      mods.map((mod) => ({
+        name: mod.name,
+        priceCents: mod.priceCents,
+        groupName: mod.groupName,
+      }))
+    ).mods;
+    const modSum = ticketMods.reduce((s, m) => s + (m.priceCents ?? 0), 0);
     subtotal += lineSubtotal(variant.priceCents, line.quantity, modSum, 0);
     resolvedLines.push({
       variantId: variant.id,
@@ -253,15 +315,42 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       quantity: line.quantity,
       unitPriceCents: variant.priceCents,
       modifiersJson: JSON.stringify(
-        mods.map((mod) => ({ name: mod.name, priceCents: mod.priceCents, ...(mod.groupName ? { groupName: mod.groupName } : {}) }))
+        ticketMods.map((mod) => ({
+          name: mod.name,
+          priceCents: mod.priceCents ?? 0,
+          ...(mod.groupName ? { groupName: mod.groupName } : {}),
+        }))
       ),
       note: line.note,
     });
   }
 
-  const deliveryFeeCents = body.fulfillment === "delivery" ? deliveryFeeFor(settings, subtotal) : 0;
+  let deliveryFeeCents = 0;
+  let deliveryAreaName: string | null = null;
+  if (body.fulfillment === "delivery") {
+    const postcode =
+      body.deliveryPostcode?.trim() ||
+      (body.deliveryAddress?.match(/\b([A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/i)?.[1] ?? "");
+    const areaCheck = checkDeliveryArea({
+      areas: settings.deliveryAreas,
+      postcode,
+      subtotalCents: subtotal,
+      fallbackFeeCents: settings.deliveryFeeCents,
+    });
+    if (!areaCheck.ok) {
+      return res.status(400).json({ error: areaCheck.message });
+    }
+    deliveryAreaName = areaCheck.area.id === "legacy" ? null : areaCheck.area.name;
+    const freeAbove = settings.freeDeliveryAboveCents;
+    deliveryFeeCents = freeAbove > 0 && subtotal >= freeAbove ? 0 : areaCheck.feeCents;
+  }
   const deliveryEstimate = estimateLabel(settings, body.fulfillment);
-  const deliveryAddressLine = [body.deliveryAddress?.trim(), body.deliveryUnit?.trim()]
+  const deliveryAddressLine = [
+    body.deliveryAddress?.trim(),
+    body.deliveryPostcode?.trim(),
+    body.deliveryUnit?.trim(),
+    deliveryAreaName ? `(${deliveryAreaName})` : null,
+  ]
     .filter(Boolean)
     .join(", ");
 
