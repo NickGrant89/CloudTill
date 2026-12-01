@@ -685,6 +685,43 @@ textarea:focus-visible {
 
 .mod-options { display: grid; gap: 8px; }
 
+.pizza-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.pizza-steps .choice {
+  grid-template-columns: minmax(0, 1fr);
+  flex: 1 1 auto;
+  min-width: 5.5rem;
+  justify-items: center;
+  text-align: center;
+}
+
+.pizza-steps .choice::before {
+  display: none;
+}
+
+.sauce-link {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  font-weight: 600;
+}
+
+.hh-columns,
+.hh-side-options {
+  display: grid;
+  gap: 12px;
+}
+
 .choice {
   display: grid;
   grid-template-columns: 22px minmax(0, 1fr) auto;

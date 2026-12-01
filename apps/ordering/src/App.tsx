@@ -1,6 +1,7 @@
-import { isBogoDealItem } from "@cloudtill/shared";
+import { isConsolidatedPizzaItem, isDealPizzaItem } from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
 import { BogoDeal } from "./BogoDeal";
+import { PizzaCustomize } from "./PizzaCustomize";
 
 const DEFAULT_SLUG = "demo-cafe";
 const CART_KEY = "purepos.order.cart.v1";
@@ -837,10 +838,23 @@ export function App() {
           ))}
         </div>
 
-        {view === "item" && modItem && isBogoDealItem(modItem.name) ? (
+        {view === "item" && modItem && isDealPizzaItem(modItem.name) ? (
           <BogoDeal
             item={modItem}
             catalog={items}
+            onCancel={() => {
+              setModItem(null);
+              setView("menu");
+            }}
+            onAdd={(mods, quantity, note) => {
+              pushCartLine(modItem, mods, quantity, note);
+              setModItem(null);
+              setView("menu");
+            }}
+          />
+        ) : view === "item" && modItem && isConsolidatedPizzaItem(modItem.name) ? (
+          <PizzaCustomize
+            item={modItem}
             onCancel={() => {
               setModItem(null);
               setView("menu");

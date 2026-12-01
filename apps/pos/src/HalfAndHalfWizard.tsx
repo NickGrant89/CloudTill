@@ -372,7 +372,7 @@ export function HalfAndHalfWizard(props: {
               <p className="empty">Choose a size first — half options appear for 9″, 12″ or 16″.</p>
             ) : (
               <div className="hh-halves-columns">
-                {(["right", "left"] as const).map((side) => {
+                {(["left", "right"] as const).map((side) => {
                   const columnGroups = halfAndHalfColumnGroupsForSide(stepGroups, side);
                   const merged = halfAndHalfMergedColumnOptions(columnGroups);
                   if (!merged.length) return null;
@@ -385,10 +385,10 @@ export function HalfAndHalfWizard(props: {
                     <section
                       key={side}
                       className="hh-half-col"
-                      aria-label={side === "right" ? "RIGHT" : "LEFT"}
+                      aria-label={side === "left" ? "LEFT" : "RIGHT"}
                     >
                       <h3 className="hh-half-title">
-                        {side === "right" ? "RIGHT" : "LEFT"}
+                        {side === "left" ? "LEFT" : "RIGHT"}
                         {minSelect > 0 ? " *" : ""}
                         {freeSelect > 0 ? ` · ${freeSelect} free` : ""}
                       </h3>
@@ -422,6 +422,20 @@ export function HalfAndHalfWizard(props: {
                       className={`hh-half-col hh-half-col--${side}`}
                       aria-label={`${side === "left" ? "Left" : "Right"} options`}
                     >
+                      {columnTail.length > 0 ? (
+                        <section className="hh-column-extras">
+                          <h3 className="hh-half-title hh-extras-title">
+                            {halfAndHalfWizardOptionsSectionTitle(side, "extras")}
+                          </h3>
+                          <div className="grid modifier-options-grid hh-half-grid">
+                            {columnTail.flatMap((group) =>
+                              group.modifiers.map((option) =>
+                                renderOptionTiles(group, option, () => onChoose(group, option))
+                              )
+                            )}
+                          </div>
+                        </section>
+                      ) : null}
                       {removeGroups.length > 0 ? (
                         <section className="hh-column-extras">
                           <h3 className="hh-half-title hh-extras-title">
@@ -440,20 +454,6 @@ export function HalfAndHalfWizard(props: {
                                   `${sideKey}-${option.id}`
                                 );
                               })
-                            )}
-                          </div>
-                        </section>
-                      ) : null}
-                      {columnTail.length > 0 ? (
-                        <section className="hh-column-extras">
-                          <h3 className="hh-half-title hh-extras-title">
-                            {halfAndHalfWizardOptionsSectionTitle(side, "extras")}
-                          </h3>
-                          <div className="grid modifier-options-grid hh-half-grid">
-                            {columnTail.flatMap((group) =>
-                              group.modifiers.map((option) =>
-                                renderOptionTiles(group, option, () => onChoose(group, option))
-                              )
                             )}
                           </div>
                         </section>
