@@ -2879,8 +2879,8 @@ function ReportTable({ title, headers, rows }: { title: string; headers: string[
       {rows.length === 0 ? (
         <p className="reports-empty">Nothing yet.</p>
       ) : (
-        <div className="table-wrap reports-table-wrap">
-          <table className="reports-table">
+        <div className="table-wrap reports-table-wrap stack-cards">
+          <table className="reports-table stack-on-phone">
             <thead>
               <tr>
                 {headers.map((h) => (
