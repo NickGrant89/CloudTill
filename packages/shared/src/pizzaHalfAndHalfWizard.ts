@@ -424,7 +424,11 @@ export function halfAndHalfStepSatisfied(check: HalfAndHalfStepCheck): boolean {
 
   if (stepId === "halves") {
     const columnGroups = groups.filter((g) => isHalfAndHalfHalvesColumnGroup(g.name));
-    return columnGroups.every((g) => (selected[g.id] ?? []).length >= g.minSelect);
+    // Create-your-own / half toppings sides need at least one pick even when Loyverse minSelect is 0.
+    return columnGroups.every((g) => {
+      const need = /cyo/i.test(g.name) ? Math.max(1, g.minSelect) : g.minSelect;
+      return (selected[g.id] ?? []).length >= need;
+    });
   }
 
   if (stepId === "options") {
@@ -972,9 +976,11 @@ export function groupPizzaTicketForDisplay(
   opts?: { mirroredSauces?: boolean }
 ): PizzaTicketDisplayRow[] | null {
   if (!usesPizzaTicketOrder(itemName)) return null;
+  // prepareHalfAndHalfLineModifiers already drops mirrored right sauces per pizza/slot.
+  // Do not re-filter with a global mirrored flag — that can wipe the other BOGO pizza's right sauce.
   const prepared = prepareHalfAndHalfLineModifiers(itemName, mods);
+  void opts?.mirroredSauces;
   const ordered = prepared.mods;
-  const mirroredSauces = opts?.mirroredSauces ?? prepared.mirroredSauces;
   const halfStyle = isHalfStyleTicketMods(ordered);
   const rows: PizzaTicketDisplayRow[] = [];
 
@@ -982,7 +988,6 @@ export function groupPizzaTicketForDisplay(
     const name = visibleModifierOptionName(mod.name);
     if (!name) continue;
     const groupName = mod.groupName ?? "";
-    if (mirroredSauces && isSauceRightTicketGroup(groupName)) continue;
     const role = pizzaTicketRoleFromGroup(groupName);
     if (role === "Other" && !groupName.trim()) continue;
     const slotLabel = pizzaTicketSlotLabel(groupName);

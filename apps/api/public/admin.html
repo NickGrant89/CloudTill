@@ -22,8 +22,10 @@
         --danger: #b42318;
         --warn: #b54708;
         --bg: #eef6f4;
+        --shadow: 0 10px 30px rgba(11, 28, 36, 0.06);
       }
       * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
       body {
         margin: 0;
         min-height: 100vh;
@@ -34,15 +36,48 @@
           radial-gradient(ellipse 50% 35% at 100% 0%, #d7e8f5 0%, transparent 50%),
           var(--bg);
       }
-      .wrap { width: min(1180px, calc(100% - 28px)); margin: 0 auto; padding: 28px 0 56px; }
-      .brand { font-family: Fraunces, Georgia, serif; font-size: clamp(1.9rem, 3.5vw, 2.6rem); margin: 0; letter-spacing: -0.03em; }
-      .sub { color: var(--muted); margin: 4px 0 0; }
+      .wrap { width: min(1240px, calc(100% - 28px)); margin: 0 auto; padding: 20px 0 64px; }
+      .brand { font-family: Fraunces, Georgia, serif; font-size: clamp(1.9rem, 3.5vw, 2.5rem); margin: 0; letter-spacing: -0.03em; }
+      .sub { color: var(--muted); margin: 4px 0 0; line-height: 1.45; }
+      .topbar {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        display: flex;
+        justify-content: space-between;
+        gap: 16px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin: -8px -6px 18px;
+        padding: 12px 10px;
+        background: color-mix(in srgb, var(--bg) 82%, transparent);
+        backdrop-filter: blur(10px);
+        border-bottom: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+      }
+      .topbar-brand { min-width: 0; }
+      .topnav { display: flex; flex-wrap: wrap; gap: 8px; }
+      .topnav a, .ghost-link {
+        display: inline-flex;
+        align-items: center;
+        min-height: 36px;
+        padding: 0 12px;
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        background: #fff;
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 0.88rem;
+        font-weight: 700;
+      }
+      .topnav a:hover, .ghost-link:hover { border-color: var(--accent); color: var(--accent-deep); }
+      .actions { display: flex; gap: 8px; flex-wrap: wrap; }
       .gate, .panel {
         background: var(--panel);
         border: 1px solid var(--line);
         border-radius: 16px;
         padding: 20px;
-        margin-top: 20px;
+        margin-top: 16px;
+        box-shadow: var(--shadow);
       }
       .gate { max-width: 520px; }
       label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 6px; }
@@ -77,13 +112,41 @@
       .msg { margin-top: 12px; color: var(--muted); font-size: 0.92rem; white-space: pre-wrap; }
       .msg.err { color: var(--danger); }
       .msg.ok { color: var(--accent-deep); }
+      .toast {
+        position: sticky;
+        top: 68px;
+        z-index: 35;
+        margin-top: 12px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        border: 1px solid var(--line);
+        background: #fff;
+        box-shadow: var(--shadow);
+      }
+      .toast.ok { border-color: #9ed5cd; background: #eefaf7; color: var(--accent-deep); }
+      .toast.err { border-color: #f3c3be; background: #fff5f4; color: var(--danger); }
       .hidden { display: none !important; }
-      .toolbar { display: flex; justify-content: space-between; gap: 12px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
-      .toolbar .actions { display: flex; gap: 8px; }
+      .system {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 12px;
+        margin-top: 8px;
+      }
+      @media (max-width: 900px) { .system { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+      .system-card {
+        background: #fff;
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 14px 16px;
+        box-shadow: var(--shadow);
+      }
+      .system-card .k { color: var(--muted); font-size: 0.78rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase; }
+      .system-card .v { margin-top: 4px; font-family: Fraunces, Georgia, serif; font-size: 1.35rem; font-weight: 700; }
+      .system-card .h { margin: 4px 0 0; color: var(--muted); font-size: 0.85rem; }
       .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-top: 16px; }
       @media (max-width: 860px) { .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
       .stat {
-        background: #f7fbfa;
+        background: #fff;
         border: 1px solid var(--line);
         border-radius: 12px;
         padding: 12px 14px;
@@ -91,14 +154,16 @@
         color: var(--ink);
         min-height: 0;
         font-weight: 500;
+        box-shadow: var(--shadow);
       }
       .stat:hover { background: #eef7f5; }
       .stat.on { border-color: var(--accent); box-shadow: 0 0 0 2px #0d948833; }
       .stat strong { display: block; font-size: 1.5rem; font-family: Fraunces, Georgia, serif; }
       .stat span { color: var(--muted); font-size: 0.85rem; }
-      h2 { font-family: Fraunces, Georgia, serif; font-size: 1.25rem; margin: 0; }
+      h2 { font-family: Fraunces, Georgia, serif; font-size: 1.3rem; margin: 0; }
       .panel-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
       .panel-head input { max-width: 320px; }
+      .panel-tools { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
       .pill {
         display: inline-block;
         padding: 3px 10px;
@@ -112,17 +177,56 @@
       .pill.trialing { background: #fff4e5; color: var(--warn); }
       .pill.expired, .pill.canceled, .pill.past_due { background: #fdecea; color: var(--danger); }
       .pill.demo { background: #eef0ff; color: #3b3f9e; }
-      .biz { border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-top: 12px; }
+      .biz-grid { display: grid; gap: 14px; }
+      @media (min-width: 980px) {
+        .biz-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      }
+      .biz {
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        padding: 16px;
+        background: #fff;
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
       .biz-head { display: flex; justify-content: space-between; gap: 12px; flex-wrap: wrap; align-items: flex-start; }
       .biz-name { font-weight: 800; font-size: 1.05rem; }
       .biz-meta { color: var(--muted); font-size: 0.88rem; margin-top: 4px; line-height: 1.5; }
       .biz-meta a { color: var(--accent-deep); }
-      .billing-line { margin-top: 10px; font-size: 0.95rem; }
-      .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; padding-top: 12px; border-top: 1px dashed var(--line); }
+      .biz-links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+      .biz-links a {
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: var(--accent-deep);
+        text-decoration: none;
+        border-bottom: 1px solid transparent;
+      }
+      .biz-links a:hover { border-bottom-color: var(--accent-deep); }
+      .billing-line { margin-top: 2px; font-size: 0.95rem; font-weight: 600; }
+      .controls {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: auto;
+        padding-top: 12px;
+        border-top: 1px dashed var(--line);
+      }
       .controls select, .controls input { width: auto; min-height: 38px; }
       .controls input[type="number"] { width: 76px; }
       .controls button { min-height: 38px; font-size: 0.86rem; padding: 0 12px; }
       .controls .sep { width: 1px; align-self: stretch; background: var(--line); margin: 0 4px; }
+      .control-label {
+        width: 100%;
+        margin: 4px 0 0;
+        color: var(--muted);
+        font-size: 0.72rem;
+        font-weight: 800;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+      }
       .keyout {
         margin-top: 12px;
         padding: 12px;
@@ -137,13 +241,105 @@
       .keyout code { font-size: 1rem; word-break: break-all; flex: 1 1 220px; }
       .keyout button { min-height: 36px; background: #e8fff9; color: #0b1c24; }
       .events { list-style: none; margin: 0; padding: 0; }
-      .events li { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 170px 1fr; gap: 12px; font-size: 0.92rem; }
+      .events li {
+        padding: 12px 0;
+        border-bottom: 1px solid var(--line);
+        display: grid;
+        grid-template-columns: 170px 1fr;
+        gap: 12px;
+        font-size: 0.92rem;
+      }
       .events time { color: var(--muted); font-size: 0.85rem; }
       @media (max-width: 640px) {
         .events li { grid-template-columns: 1fr; gap: 2px; }
         .controls .sep { display: none; }
       }
       .empty { color: var(--muted); padding: 12px 0; }
+      .comm-top {
+        display: grid;
+        gap: 14px;
+        margin-top: 4px;
+      }
+      @media (min-width: 900px) {
+        .comm-top {
+          grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+          align-items: stretch;
+        }
+      }
+      .comm-rules {
+        margin: 0;
+        padding: 14px 16px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #f7fbfa;
+      }
+      .comm-rules h3 {
+        margin: 0 0 8px;
+        font-size: 0.82rem;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        color: var(--muted);
+      }
+      .comm-rules ul {
+        margin: 0;
+        padding-left: 1.1rem;
+        color: var(--ink);
+        font-size: 0.95rem;
+        line-height: 1.5;
+      }
+      .comm-rules li + li { margin-top: 4px; }
+      .comm-owed {
+        margin: 0;
+        padding: 16px 18px;
+        border: 1px solid #9ed5cd;
+        border-radius: 12px;
+        background: linear-gradient(180deg, #e8f7f4 0%, #f7fbfa 100%);
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        gap: 4px;
+      }
+      .comm-owed .label {
+        color: var(--muted);
+        font-size: 0.82rem;
+        font-weight: 700;
+        letter-spacing: 0.03em;
+        text-transform: uppercase;
+      }
+      .comm-owed .amount {
+        font-family: Fraunces, Georgia, serif;
+        font-size: clamp(1.6rem, 3vw, 2.1rem);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        line-height: 1.1;
+      }
+      .comm-owed .hint { color: var(--muted); font-size: 0.88rem; margin: 0; }
+      #addPerson.comm-form {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+      }
+      @media (min-width: 900px) {
+        #addPerson.comm-form {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr)) auto;
+          gap: 12px;
+          align-items: end;
+        }
+        #addPerson.comm-form > * { flex: none; min-width: 0; }
+      }
+      .comm-empty {
+        margin-top: 16px;
+        padding: 22px 18px;
+        border: 1px dashed var(--line);
+        border-radius: 12px;
+        background: #fbfdfc;
+        text-align: center;
+      }
+      .comm-empty strong { display: block; margin-bottom: 4px; }
       .comm-scroll { overflow-x: auto; }
       .comm-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 0.92rem; }
       .comm-table th { color: var(--muted); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.03em; text-transform: uppercase; }
@@ -151,15 +347,52 @@
       .comm-table .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
       .comm-table .note { color: var(--muted); min-width: 180px; }
       .comm-table tr.is-owed td.num { font-weight: 800; }
-      .person { margin-top: 16px; padding-top: 14px; border-top: 1px dashed var(--line); }
-      .owed-total { font-size: 1.15rem; margin: 12px 0 0; }
+      .person {
+        margin-top: 14px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+      }
+      .person + .person { margin-top: 12px; }
+      .person-owed { margin: 10px 0 0; font-size: 0.95rem; }
       .controls select.salesPick { max-width: 220px; }
+      .section-note { margin: 0 0 12px; color: var(--muted); font-size: 0.92rem; }
+      .sort-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      .sort-row select { width: auto; min-width: 160px; min-height: 40px; }
+      details.tools {
+        margin-top: 12px;
+        border: 1px dashed var(--line);
+        border-radius: 12px;
+        padding: 10px 12px;
+        background: #fbfdfc;
+      }
+      details.tools summary {
+        cursor: pointer;
+        font-weight: 700;
+        color: var(--muted);
+      }
+      details.tools .tools-body { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 8px; }
     </style>
   </head>
   <body>
     <div class="wrap">
-      <p class="brand">PurePOS</p>
-      <p class="sub">Platform admin · businesses, plans, licence keys and sales commission</p>
+      <header class="topbar">
+        <div class="topbar-brand">
+          <p class="brand">PurePOS</p>
+          <p class="sub">Platform admin · businesses, plans, licence keys and sales commission</p>
+        </div>
+        <nav class="topnav" id="topNav" hidden>
+          <a href="#overview">Overview</a>
+          <a href="#commission">Commission</a>
+          <a href="#businesses">Businesses</a>
+          <a href="#activity">Activity</a>
+        </nav>
+        <div class="actions" id="topActions" hidden>
+          <button type="button" class="ghost" id="refresh">Refresh</button>
+          <button type="button" class="ghost" id="lock">Lock</button>
+        </div>
+      </header>
 
       <section id="gate" class="gate">
         <label for="secret">Admin password</label>
@@ -171,21 +404,39 @@
       </section>
 
       <section id="app" class="hidden">
-        <div class="toolbar">
-          <div class="sub" id="generatedAt"></div>
-          <div class="actions">
-            <button type="button" class="ghost" id="refresh">Refresh</button>
-            <button type="button" class="ghost" id="lock">Lock</button>
-          </div>
-        </div>
+        <div class="system" id="system"></div>
         <div class="stats" id="stats"></div>
+        <p class="msg toast hidden" id="actionMsg"></p>
 
-        <div class="panel" id="commissionPanel">
+        <div class="panel" id="commission">
           <div class="panel-head">
-            <h2>Sales commission</h2>
+            <div>
+              <h2>Sales commission</h2>
+              <p class="section-note">Track who sold which business and what is owed this month.</p>
+            </div>
+            <div class="panel-tools">
+              <button type="button" class="ghost" id="copyCommission">Copy payout note</button>
+              <button type="button" class="ghost" id="exportCommission">Export CSV</button>
+            </div>
           </div>
-          <p class="sub" id="commissionRule">10% of the monthly plan, owed the month after the customer pays. It stops when they cancel. No first-year bonus.</p>
-          <form id="addPerson" class="row" style="margin-top: 14px">
+          <div class="comm-top">
+            <div class="comm-rules">
+              <h3>How it works</h3>
+              <ul id="commissionRuleList">
+                <li>Sales people earn <strong>10%</strong> of each paid monthly plan.</li>
+                <li>It is owed the <strong>month after</strong> the customer pays.</li>
+                <li>It continues while they keep paying, and <strong>stops on cancel</strong>.</li>
+                <li>No first-year bonus.</li>
+              </ul>
+              <p class="sub hidden" id="commissionRule"></p>
+            </div>
+            <div class="comm-owed" id="commissionOwedCard">
+              <span class="label" id="commissionOwedLabel">Total owed</span>
+              <span class="amount" id="commissionOwedAmount">£0.00</span>
+              <p class="hint" id="commissionOwedHint">Add a sales person, then attach them on a business card.</p>
+            </div>
+          </div>
+          <form id="addPerson" class="row comm-form">
             <div>
               <label for="personName">Name</label>
               <input id="personName" required maxlength="80" placeholder="Sales person" autocomplete="off" />
@@ -206,20 +457,37 @@
           <div id="commissionBody"></div>
         </div>
 
-        <div class="panel">
+        <div class="panel" id="businesses">
           <div class="panel-head">
-            <h2>Businesses</h2>
-            <input id="search" type="search" placeholder="Search name, email or branch" aria-label="Search businesses" />
+            <div>
+              <h2>Businesses</h2>
+              <p class="section-note">Filter with the cards above, search, then manage plan and sales person.</p>
+            </div>
+            <div class="panel-tools">
+              <div class="sort-row">
+                <label class="sub" for="bizSort" style="margin:0">Sort</label>
+                <select id="bizSort" aria-label="Sort businesses">
+                  <option value="newest">Newest first</option>
+                  <option value="name">Name A–Z</option>
+                  <option value="status">Status</option>
+                  <option value="sales">Most sales</option>
+                </select>
+              </div>
+              <input id="search" type="search" placeholder="Search name, email or branch" aria-label="Search businesses" />
+            </div>
           </div>
           <div id="keyBanner" class="keyout hidden"></div>
-          <p class="msg" id="actionMsg"></p>
-          <div id="bizList"></div>
+          <div class="biz-grid" id="bizList"></div>
         </div>
 
-        <div class="panel">
-          <h2 style="margin-bottom: 8px">Recent activity</h2>
+        <div class="panel" id="activity">
+          <div class="panel-head">
+            <h2>Recent activity</h2>
+            <span class="sub" id="generatedAt"></span>
+          </div>
           <ul class="events" id="events"></ul>
         </div>
+        <div id="overview"></div>
       </section>
     </div>
     <script>
@@ -246,10 +514,14 @@
       const actionMsg = document.getElementById("actionMsg");
       const keyBanner = document.getElementById("keyBanner");
       const searchInput = document.getElementById("search");
+      const bizSort = document.getElementById("bizSort");
       let secret = sessionStorage.getItem(STORAGE_KEY) || "";
       let businesses = [];
       let commission = null;
+      let plans = [];
+      let health = null;
       let filter = "all";
+      let overviewGeneratedAt = "";
 
       function gbp(pence) {
         return new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" }).format((Number(pence) || 0) / 100);
@@ -268,6 +540,10 @@
             return `<option value="${esc(person.id)}" ${person.id === selectedId ? "selected" : ""}>${esc(label)}</option>`;
           }))
           .join("");
+      }
+      function planMonthlyGbp(planId) {
+        const hit = plans.find((p) => p.id === planId);
+        return hit?.monthlyGbp ?? 0;
       }
 
       async function api(path, opts = {}) {
@@ -299,7 +575,8 @@
       function plural(n, word) { return `${n} ${word}${n === 1 ? "" : "s"}`; }
       function setMsg(text, kind) {
         actionMsg.textContent = text || "";
-        actionMsg.className = "msg" + (kind ? " " + kind : "");
+        actionMsg.className = "msg toast" + (kind ? " " + kind : "");
+        actionMsg.classList.toggle("hidden", !text);
       }
 
       function showKey(licenseKey, bizName) {
@@ -356,6 +633,20 @@
         return `${plan} · ${STATUS[b.status] || b.status}`;
       }
 
+      function renderSystem() {
+        const paidMrr = businesses
+          .filter((b) => !b.isDemo && b.hq.billing.status === "active")
+          .reduce((sum, b) => sum + planMonthlyGbp(b.hq.billing.planId), 0);
+        const people = commission?.salesPeople?.length || 0;
+        const owed = commission ? gbp(commission.totalCommissionPence) : "—";
+        document.getElementById("system").innerHTML = `
+          <div class="system-card"><div class="k">App version</div><div class="v">${esc(health?.version || "—")}</div><p class="h">${health?.database === "ok" ? "API + database healthy" : "Checking health…"}</p></div>
+          <div class="system-card"><div class="k">Businesses</div><div class="v">${businesses.length}</div><p class="h">${plural(businesses.filter((b) => b.hq.billing.status === "active").length, "paid")} live</p></div>
+          <div class="system-card"><div class="k">Paid plan total</div><div class="v">£${paidMrr}</div><p class="h">Monthly list price of paid accounts</p></div>
+          <div class="system-card"><div class="k">Commission owed</div><div class="v">${esc(owed)}</div><p class="h">${people ? plural(people, "sales person") : "No sales people yet"}</p></div>
+        `;
+      }
+
       function renderStats() {
         const count = (st) => (st === "all" ? businesses.length : businesses.filter((b) => b.hq.billing.status === st).length);
         document.getElementById("stats").innerHTML = FILTERS.map(
@@ -364,14 +655,24 @@
         ).join("");
       }
 
+      function sortedBusinesses(list) {
+        const mode = bizSort.value;
+        const copy = [...list];
+        if (mode === "name") copy.sort((a, b) => a.hq.name.localeCompare(b.hq.name, "en-GB"));
+        else if (mode === "status") copy.sort((a, b) => String(a.hq.billing.status).localeCompare(String(b.hq.billing.status)) || a.hq.name.localeCompare(b.hq.name));
+        else if (mode === "sales") copy.sort((a, b) => b.sales - a.sales || a.hq.name.localeCompare(b.hq.name));
+        else copy.sort((a, b) => (a.hq.createdAt < b.hq.createdAt ? 1 : -1));
+        return copy;
+      }
+
       function renderBusinesses() {
         const q = searchInput.value.trim().toLowerCase();
-        const list = businesses.filter((b) => {
+        const list = sortedBusinesses(businesses.filter((b) => {
           if (filter !== "all" && b.hq.billing.status !== filter) return false;
           if (!q) return true;
           const hay = [b.hq.name, b.hq.slug, ...b.owners, ...b.branches.map((s) => s.name)].join(" ").toLowerCase();
           return hay.includes(q);
-        });
+        }));
         const el = document.getElementById("bizList");
         if (!list.length) {
           el.innerHTML = `<p class="empty">No businesses match.</p>`;
@@ -389,6 +690,7 @@
           const planOptions = Object.entries(PLAN_NAMES)
             .map(([v, n]) => `<option value="${v}" ${bl.planId === v ? "selected" : ""}>${n}</option>`)
             .join("");
+          const isGa = /g\s*&\s*a/i.test(b.hq.name) || /stopsley/i.test(b.hq.name);
           return `<article class="biz" data-id="${id}" data-name="${esc(b.hq.name)}">
             <div class="biz-head">
               <div>
@@ -398,8 +700,12 @@
                   ${branchNames}
                   <div>${plural(b.branches.length, "store")} · ${plural(b.items, "item")} · ${plural(b.sales, "sale")} · ${plural(b.staff, "staff login")}</div>
                   ${b.isDemo ? "" : `<div>Sales: ${salesPerson ? esc(salesPerson.name) : "nobody yet"}</div>`}
-                  <div><a href="/order/${esc(b.hq.slug)}" target="_blank" rel="noreferrer">Ordering page</a></div>
                   ${key}
+                </div>
+                <div class="biz-links">
+                  <a href="/order/${esc(b.hq.slug)}" target="_blank" rel="noreferrer">Ordering</a>
+                  <a href="/pos/" target="_blank" rel="noreferrer">Till</a>
+                  <a href="/bo/" target="_blank" rel="noreferrer">Back office</a>
                 </div>
               </div>
               <span class="pill ${b.isDemo ? "demo" : esc(bl.status)}">${b.isDemo ? "Demo" : esc(STATUS[bl.status] || bl.status)}</span>
@@ -407,21 +713,27 @@
             <div class="billing-line">${esc(billingSentence(bl))}</div>
             ${b.isDemo ? `<p class="biz-meta">The shared demo is locked: its plan can't be changed and it can't be deleted.</p>` : `
             <div class="controls">
+              <div class="control-label">Sales person</div>
               <select class="salesPick" aria-label="Sales person">${salesOptions(salesId)}</select>
               <button type="button" class="ghost" data-act="sales">Attach</button>
               <span class="sep"></span>
+              <div class="control-label">Billing</div>
               <select class="planPick" aria-label="Plan">${planOptions}</select>
               <button type="button" data-act="issue">Issue licence key</button>
               <button type="button" class="ghost" data-act="paid">Mark as paid</button>
-              <span class="sep"></span>
               <label class="sub" style="margin:0;font-weight:500">Trial</label>
               <input class="trialDays" type="number" min="1" max="365" value="14" aria-label="Trial days" />
               <button type="button" class="ghost" data-act="trial">days from today</button>
-              <span class="sep"></span>
               ${bl.licenseKeyLast ? `<button type="button" class="ghost" data-act="rotate">New key</button>` : ""}
+              <span class="sep"></span>
+              <div class="control-label">Danger</div>
               ${bl.status === "canceled" ? "" : `<button type="button" class="ghost danger" data-act="revoke">Cancel plan</button>`}
               <button type="button" class="ghost danger" data-act="delete">Delete business</button>
-            </div>`}
+            </div>
+            ${isGa ? `<details class="tools"><summary>Store tools</summary><div class="tools-body">
+              <button type="button" class="ghost" data-act="pizza-repair">Repair pizza till layout</button>
+              <button type="button" class="ghost" data-act="pizza-tidy">Tidy G&amp;A pizza catalog</button>
+            </div></details>` : ""}`}
           </article>`;
         }).join("");
       }
@@ -446,19 +758,72 @@
         }).join("") || `<li class="empty">Nothing yet</li>`;
       }
 
+      function commissionPayoutText() {
+        if (!commission) return "";
+        const lines = [
+          `PurePOS sales commission · ${commission.owedMonthLabel}`,
+          `Total owed: ${gbp(commission.totalCommissionPence)}`,
+          "",
+        ];
+        for (const person of commission.salesPeople || []) {
+          lines.push(`${person.name}: ${gbp(person.totalCommissionPence)}`);
+          for (const line of person.lines || []) {
+            if (!line.owed && !line.commissionPence) continue;
+            lines.push(`  - ${line.customerName}: ${gbp(line.commissionPence)} (${line.planName})`);
+          }
+          lines.push("");
+        }
+        return lines.join("\n").trim();
+      }
+
+      function commissionCsv() {
+        const rows = [["Sales person", "Email", "Customer", "Plan", "Plan amount", "Commission", "Owed", "Note"]];
+        for (const person of commission?.salesPeople || []) {
+          if (!(person.lines || []).length) {
+            rows.push([person.name, person.email || "", "", "", "", gbp(0), "no", "Not attached"]);
+            continue;
+          }
+          for (const line of person.lines) {
+            rows.push([
+              person.name,
+              person.email || "",
+              line.customerName,
+              line.planName,
+              gbp(line.planAmountPence),
+              gbp(line.commissionPence),
+              line.owed ? "yes" : "no",
+              line.reason || "",
+            ]);
+          }
+        }
+        return rows.map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(",")).join("\n");
+      }
+
       function renderCommission() {
         const rule = document.getElementById("commissionRule");
         const el = document.getElementById("commissionBody");
+        const owedLabel = document.getElementById("commissionOwedLabel");
+        const owedAmount = document.getElementById("commissionOwedAmount");
+        const owedHint = document.getElementById("commissionOwedHint");
         if (!commission) {
           el.innerHTML = "";
           return;
         }
-        rule.textContent = commission.rule;
+        rule.textContent = commission.rule || "";
+        owedLabel.textContent = `Total owed · ${commission.owedMonthLabel}`;
+        owedAmount.textContent = gbp(commission.totalCommissionPence);
+        owedHint.textContent = commission.paidMonthLabel
+          ? `Based on paid plans in ${commission.paidMonthLabel}`
+          : "Based on paid plans last month";
         const people = commission.salesPeople || [];
-        let html = `<p class="owed-total">Total owed in ${esc(commission.owedMonthLabel)}: ${esc(gbp(commission.totalCommissionPence))}</p>`;
         if (!people.length) {
-          html += `<p class="empty">No sales people yet. Add one, then attach them to a business below.</p>`;
+          el.innerHTML = `<div class="comm-empty">
+            <strong>No sales people yet</strong>
+            <span class="sub">Add someone above, then attach them on a business card below.</span>
+          </div>`;
+          return;
         }
+        let html = "";
         for (const person of people) {
           const contact = [person.email, person.phone].filter(Boolean).join(" · ");
           const rows = (person.lines || []).map((line) => `<tr class="${line.owed ? "is-owed" : ""}">
@@ -487,17 +852,29 @@
               </div>
             </div>
             ${table}
-            <p class="biz-meta">Owed for ${esc(person.name)} in ${esc(commission.owedMonthLabel)}: <strong>${gbp(person.totalCommissionPence)}</strong></p>
+            <p class="person-owed">Owed for ${esc(person.name)} in ${esc(commission.owedMonthLabel)}: <strong>${gbp(person.totalCommissionPence)}</strong></p>
           </div>`;
         }
         el.innerHTML = html;
       }
 
+      async function loadHealth() {
+        try {
+          health = await fetch("/api/health").then((r) => r.json());
+        } catch {
+          health = null;
+        }
+      }
+
       async function loadOverview() {
+        await loadHealth();
         const [data, comm] = await Promise.all([api("/overview"), api("/commission")]);
         commission = comm;
+        plans = data.plans || [];
+        overviewGeneratedAt = data.generatedAt;
         document.getElementById("generatedAt").textContent = "Updated " + when(data.generatedAt);
         businesses = groupBusinesses(data.stores);
+        renderSystem();
         renderStats();
         renderCommission();
         renderBusinesses();
@@ -516,6 +893,8 @@
           sessionStorage.setItem(STORAGE_KEY, secret);
           gate.classList.add("hidden");
           app.classList.remove("hidden");
+          document.getElementById("topNav").hidden = false;
+          document.getElementById("topActions").hidden = false;
         } catch (err) {
           gateMsg.textContent = err.message || String(err);
           gateMsg.className = "msg err";
@@ -564,6 +943,31 @@
         }
       });
 
+      document.getElementById("copyCommission").addEventListener("click", async () => {
+        const text = commissionPayoutText();
+        if (!text) {
+          setMsg("Nothing to copy yet.", "err");
+          return;
+        }
+        try {
+          await navigator.clipboard.writeText(text);
+          setMsg("Payout note copied.", "ok");
+        } catch {
+          setMsg("Could not copy — select the text manually from Export CSV instead.", "err");
+        }
+      });
+      document.getElementById("exportCommission").addEventListener("click", () => {
+        const csv = commissionCsv();
+        const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `purepos-commission-${(commission?.owedMonth || "export").replace(/\s+/g, "-")}.csv`;
+        a.click();
+        URL.revokeObjectURL(url);
+        setMsg("CSV downloaded.", "ok");
+      });
+
       document.getElementById("unlock").addEventListener("click", unlock);
       secretInput.addEventListener("keydown", (e) => { if (e.key === "Enter") unlock(); });
       document.getElementById("lock").addEventListener("click", () => {
@@ -572,18 +976,28 @@
         secretInput.value = "";
         app.classList.add("hidden");
         gate.classList.remove("hidden");
+        document.getElementById("topNav").hidden = true;
+        document.getElementById("topActions").hidden = true;
         showKey(null);
+        setMsg("");
       });
       document.getElementById("refresh").addEventListener("click", () => {
-        loadOverview().then(() => setMsg("")).catch((err) => setMsg(err.message, "err"));
+        loadOverview().then(() => setMsg("Refreshed.", "ok")).catch((err) => setMsg(err.message, "err"));
       });
       searchInput.addEventListener("input", renderBusinesses);
+      bizSort.addEventListener("change", renderBusinesses);
       document.getElementById("stats").addEventListener("click", (e) => {
         const btn = e.target.closest("[data-filter]");
         if (!btn) return;
         filter = btn.getAttribute("data-filter");
         renderStats();
         renderBusinesses();
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "/" && app && !app.classList.contains("hidden") && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA" && document.activeElement?.tagName !== "SELECT") {
+          e.preventDefault();
+          searchInput.focus();
+        }
       });
 
       document.getElementById("bizList").addEventListener("click", async (e) => {
@@ -633,6 +1047,14 @@
             if (typed === null) return;
             await api(`/companies/${id}`, { method: "DELETE", body: JSON.stringify({ confirmName: typed }) });
             setMsg(`${name} was deleted.`, "ok");
+          } else if (act === "pizza-repair") {
+            if (!confirm(`Repair pizza till layout for ${name}?`)) return;
+            const res = await api(`/stores/${id}/pizza-till-repair`, { method: "POST", body: "{}" });
+            setMsg(`Pizza till repair finished${res?.ok ? "" : ""}.`, "ok");
+          } else if (act === "pizza-tidy") {
+            if (!confirm(`Tidy G&A pizza catalog for ${name}?`)) return;
+            const res = await api(`/stores/${id}/ga-pizza-catalog-tidy`, { method: "POST", body: JSON.stringify({ dryRun: false }) });
+            setMsg(`Pizza catalog tidy finished.`, "ok");
           }
           await loadOverview();
         } catch (err) {
@@ -648,6 +1070,7 @@
             gateMsg.className = "msg err";
           }
         } catch (_) {}
+        await loadHealth();
         if (secret) {
           secretInput.value = secret;
           unlock();

@@ -278,4 +278,31 @@ if (!receipt.includes("-- FIRST --") || !receipt.includes("LEFT · Sauce")) {
   process.exit(1);
 }
 
+// One BOGO pizza mirrored sauces must not wipe the other pizza's right sauce.
+const mixedSauceBogo = [
+  { name: "Thin", groupName: "First · Base" },
+  { name: "Tomato", groupName: "First · Sauce (LEFT half)" },
+  { name: "BBQ", groupName: "First · Sauce (RIGHT half)" },
+  { name: "Onion", groupName: "First · Left half" },
+  { name: "Ham", groupName: "First · Right half" },
+  { name: "Thin", groupName: "Second · Base" },
+  { name: "Garlic", groupName: "Second · Sauce (LEFT half)" },
+  { name: "Garlic", groupName: "Second · Sauce (RIGHT half)" },
+  { name: "Olives", groupName: "Second · Left half" },
+  { name: "Pepperoni", groupName: "Second · Right half" },
+];
+const mixedRows = groupPizzaTicketForDisplay('Buy one get one 12"', mixedSauceBogo) ?? [];
+const firstRightSauce = mixedRows.some(
+  (r) => r.slotLabel === "FIRST" && r.label === "RIGHT · Sauce" && r.names.includes("BBQ")
+);
+const secondHasOneSauce = mixedRows.filter((r) => r.slotLabel === "SECOND" && /Sauce/.test(r.label));
+if (!firstRightSauce) {
+  console.error("FAIL: First pizza distinct right sauce must stay", mixedRows);
+  process.exit(1);
+}
+if (secondHasOneSauce.some((r) => r.label === "RIGHT · Sauce")) {
+  console.error("FAIL: Second mirrored right sauce should be collapsed by prepare", mixedRows);
+  process.exit(1);
+}
+
 console.log("ok half-and-half display order");

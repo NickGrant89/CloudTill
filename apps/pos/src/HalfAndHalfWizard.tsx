@@ -377,7 +377,10 @@ export function HalfAndHalfWizard(props: {
                   const merged = halfAndHalfMergedColumnOptions(columnGroups);
                   if (!merged.length) return null;
                   const freeSelect = Math.max(0, ...columnGroups.map((g) => g.freeSelect ?? 0));
-                  const minSelect = Math.max(0, ...columnGroups.map((g) => g.minSelect));
+                  const minSelect = Math.max(
+                    0,
+                    ...columnGroups.map((g) => (/cyo/i.test(g.name) ? Math.max(1, g.minSelect) : g.minSelect))
+                  );
                   return (
                     <section
                       key={side}

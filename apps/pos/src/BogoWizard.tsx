@@ -273,9 +273,15 @@ export function BogoWizard(props: {
         }
         for (const group of visible) {
           if (group.name.trim().toLowerCase() === "size") continue;
-          if ((byGroup.get(group.id) ?? 0) < group.minSelect) {
+          // Half & half toppings (CYO): each side needs at least one topping.
+          const need = /cyo/i.test(group.name) ? Math.max(1, group.minSelect) : group.minSelect;
+          if ((byGroup.get(group.id) ?? 0) < need) {
             setSlot(index);
-            setError(`Choose ${bogoGroupLabel(chosen, group.name)} for the ${which}.`);
+            setError(
+              /cyo/i.test(group.name)
+                ? `Add toppings on ${bogoGroupLabel(chosen, group.name)} for the ${which}.`
+                : `Choose ${bogoGroupLabel(chosen, group.name)} for the ${which}.`
+            );
             return;
           }
         }
