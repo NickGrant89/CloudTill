@@ -1175,6 +1175,47 @@ textarea:focus-visible {
   font-size: 0.88rem;
 }
 
+.mod-ticket {
+  display: grid;
+  gap: 8px;
+  margin: 8px 0 0;
+}
+
+.mod-ticket-row {
+  display: grid;
+  gap: 2px;
+}
+
+.mod-ticket-slot {
+  margin-top: 6px;
+  padding: 4px 0 2px;
+  border-top: 1px solid var(--line);
+  color: var(--ink);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.mod-ticket-row:first-child .mod-ticket-slot {
+  margin-top: 0;
+  border-top: none;
+  padding-top: 0;
+}
+
+.mod-ticket-label {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.mod-ticket-name {
+  font-size: 0.92rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 .mod-list .mod-group {
   margin: 6px 0 0;
   padding: 0;

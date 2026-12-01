@@ -1,7 +1,12 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
-import { checkDeliveryArea, publicDeliveryAreas, receiptModifierLines } from "@cloudtill/shared";
+import {
+  checkDeliveryArea,
+  prepareHalfAndHalfLineModifiers,
+  publicDeliveryAreas,
+  receiptModifierLines,
+} from "@cloudtill/shared";
 import { buildKitchenTicketText, queueKitchenPrintJob } from "../kitchenTicket.js";
 import { owned } from "../tenant.js";
 import { soldOutItemIds } from "../services/soldOut.js";
@@ -294,7 +299,15 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       });
     }
     mods.sort((a, b) => a.groupOrder - b.groupOrder || a.groupId.localeCompare(b.groupId) || a.optionOrder - b.optionOrder);
-    const modSum = mods.reduce((s, m) => s + m.priceCents, 0);
+    const ticketMods = prepareHalfAndHalfLineModifiers(
+      variant.item.name,
+      mods.map((mod) => ({
+        name: mod.name,
+        priceCents: mod.priceCents,
+        groupName: mod.groupName,
+      }))
+    ).mods;
+    const modSum = ticketMods.reduce((s, m) => s + (m.priceCents ?? 0), 0);
     subtotal += lineSubtotal(variant.priceCents, line.quantity, modSum, 0);
     resolvedLines.push({
       variantId: variant.id,
@@ -302,7 +315,11 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       quantity: line.quantity,
       unitPriceCents: variant.priceCents,
       modifiersJson: JSON.stringify(
-        mods.map((mod) => ({ name: mod.name, priceCents: mod.priceCents, ...(mod.groupName ? { groupName: mod.groupName } : {}) }))
+        ticketMods.map((mod) => ({
+          name: mod.name,
+          priceCents: mod.priceCents ?? 0,
+          ...(mod.groupName ? { groupName: mod.groupName } : {}),
+        }))
       ),
       note: line.note,
     });

@@ -1,4 +1,9 @@
-import { isConsolidatedPizzaItem, isDealPizzaItem } from "@cloudtill/shared";
+import {
+  groupPizzaTicketForDisplay,
+  isConsolidatedPizzaItem,
+  isDealPizzaItem,
+  prepareHalfAndHalfLineModifiers,
+} from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
 import { BogoDeal } from "./BogoDeal";
 import { PizzaCustomize } from "./PizzaCustomize";
@@ -64,9 +69,45 @@ interface CartLine {
   note?: string;
 }
 
-function modifierBlocks(mods: { name?: string; groupName?: string }[]) {
+function orderCartModifiers<T extends { name?: string; groupName?: string }>(itemName: string, mods: T[]): T[] {
+  return prepareHalfAndHalfLineModifiers(itemName, mods).mods;
+}
+
+/** Cart / tracking display — same First/Second · Left/Right · Base→Remove order as the till. */
+function ModifierLines({
+  itemName,
+  mods,
+}: {
+  itemName: string;
+  mods: { name?: string; groupName?: string }[];
+}) {
+  const pizzaRows = groupPizzaTicketForDisplay(itemName, mods);
+  if (pizzaRows?.length) {
+    let lastSlot: string | null = null;
+    return (
+      <div className="mod-ticket">
+        {pizzaRows.map((row, index) => {
+          const showSlot = Boolean(row.slotLabel && row.slotLabel !== lastSlot);
+          if (row.slotLabel) lastSlot = row.slotLabel;
+          return (
+            <div key={`${row.slotLabel}-${row.label}-${index}`} className="mod-ticket-row">
+              {showSlot && <div className="mod-ticket-slot">{row.slotLabel}</div>}
+              <div className="mod-ticket-label">{row.label}</div>
+              {row.names.map((name, nameIndex) => (
+                <div key={`${name}-${nameIndex}`} className="mod-ticket-name">
+                  {name}
+                </div>
+              ))}
+            </div>
+          );
+        })}
+      </div>
+    );
+  }
+
+  const { mods: ordered } = prepareHalfAndHalfLineModifiers(itemName, mods);
   const blocks: { groupName?: string; names: string[] }[] = [];
-  for (const mod of mods) {
+  for (const mod of ordered) {
     const name = mod.name?.trim();
     if (!name) continue;
     const groupName = mod.groupName?.trim() || undefined;
@@ -74,11 +115,6 @@ function modifierBlocks(mods: { name?: string; groupName?: string }[]) {
     if (last && last.groupName === groupName) last.names.push(name);
     else blocks.push({ groupName, names: [name] });
   }
-  return blocks;
-}
-
-function ModifierLines({ mods }: { mods: { name?: string; groupName?: string }[] }) {
-  const blocks = modifierBlocks(mods);
   if (!blocks.length) return null;
   return (
     <ul className="mod-list">
@@ -628,8 +664,9 @@ export function App() {
   ) {
     const variant = item.variants[0];
     if (!variant) return;
+    const orderedMods = orderCartModifiers(item.name, modifiers);
     const signature = [
-      ...modifiers.map((mod) => `${mod.name}:${mod.priceCents}`).sort(),
+      ...orderedMods.map((mod) => `${mod.groupName ?? ""}:${mod.name}:${mod.priceCents}`),
       lineNote ?? "",
     ].join("|");
     const key = `${variant.id}::${signature}`;
@@ -648,7 +685,7 @@ export function App() {
           name: item.name,
           quantity,
           unitPriceCents: variant.priceCents,
-          modifiers,
+          modifiers: orderedMods,
           note: lineNote || undefined,
         },
       ];
@@ -896,7 +933,7 @@ export function App() {
                     <strong>
                       {line.quantity} × {line.name}
                     </strong>
-                    {mods.mods.length > 0 && <ModifierLines mods={mods.mods} />}
+                    {mods.mods.length > 0 && <ModifierLines itemName={line.name} mods={mods.mods} />}
                   </span>
                   <span>{money((line.unitPriceCents + mods.priceCents) * line.quantity)}</span>
                 </li>
@@ -1556,7 +1593,7 @@ function Checkout({
           <div key={line.key} className="line">
             <div>
               <div className="line-title">{line.name}</div>
-              {line.modifiers.length > 0 && <ModifierLines mods={line.modifiers} />}
+              {line.modifiers.length > 0 && <ModifierLines itemName={line.name} mods={line.modifiers} />}
               {line.note && <div className="line-mods">{line.note}</div>}
               <div className="qty">
                 <button type="button" aria-label={`Decrease ${line.name}`} onClick={() => onQty(line.key, line.quantity - 1)}>

@@ -36,8 +36,10 @@ function money(cents: number) {
   return `£${(cents / 100).toFixed(2)}`;
 }
 
-/** Customer-facing pizza types — not "Half & half toppings" (that is a toppings step, not a style). */
-const ORDER_BOGO_STYLES = BOGO_STYLES.filter((entry) => entry.id !== "halfCyo");
+/** Customer-facing pizza types — Menu/Collection deals share "Pizza"; not "Half & half toppings". */
+const ORDER_BOGO_STYLES = BOGO_STYLES.filter((entry) => entry.id !== "halfCyo").map((entry) =>
+  entry.id === "menu" ? { ...entry, label: "Pizza" } : entry
+);
 
 type CatalogItem = {
   name: string;
