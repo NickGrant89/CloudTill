@@ -683,6 +683,74 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.mode-gate {
+  margin: 8px 0 24px;
+  padding: 22px 18px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+
+.mode-gate h2 {
+  margin: 0 0 6px;
+  letter-spacing: -0.03em;
+}
+
+.mode-choices {
+  display: grid;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.mode-choice {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+  text-align: left;
+  width: 100%;
+  min-height: 72px;
+  padding: 16px 18px;
+  background: var(--bg);
+  color: var(--ink);
+  border: 1px solid transparent;
+}
+
+.mode-choice:hover:not(:disabled) {
+  background: #f7f4f0;
+  color: var(--ink);
+}
+
+.mode-choice strong {
+  font-size: 1.08rem;
+}
+
+.mode-choice span {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.delivery-area-bar {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+}
+
+.delivery-area-msg {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+.delivery-area-msg.ok {
+  color: var(--ok);
+}
+
 .mod-options { display: grid; gap: 8px; }
 
 .pizza-steps {
