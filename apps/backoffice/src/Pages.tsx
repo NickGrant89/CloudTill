@@ -896,53 +896,50 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
         <span style={{ color: "var(--muted)" }}>{filtered.length} items</span>
       </div>
 
+      <div className="items-browse">
       <div className="items-group-filters">
-        <label className="items-group-filter-select-field">
-          <span className="items-group-filter-label">Group</span>
-          <select
-            aria-label="Filter by group"
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
+        <p className="items-group-filter-label" id="items-group-list-label">
+          Group
+        </p>
+        <div
+          className="items-group-list"
+          role="tablist"
+          aria-labelledby="items-group-list-label"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={groupFilter === "all"}
+            className={`items-group-list-item${groupFilter === "all" ? " active" : ""}`}
+            onClick={() => setGroupFilter("all")}
           >
-            <option value="all">All groups</option>
-            <option value="none">Ungrouped</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="items-group-filters-scroller">
-          <div className="chip-row items-group-filters-chips" role="tablist" aria-label="Quick group filters">
+            All
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={groupFilter === "none"}
+            className={`items-group-list-item${groupFilter === "none" ? " active" : ""}`}
+            onClick={() => setGroupFilter("none")}
+          >
+            Ungrouped
+          </button>
+          {categories.map((c) => (
             <button
+              key={c.id}
               type="button"
-              className={`chip${groupFilter === "all" ? " active" : ""}`}
-              onClick={() => setGroupFilter("all")}
+              role="tab"
+              aria-selected={groupFilter === c.id}
+              className={`items-group-list-item${groupFilter === c.id ? " active" : ""}`}
+              onClick={() => setGroupFilter(c.id)}
             >
-              All
+              {c.name}
             </button>
-            <button
-              type="button"
-              className={`chip${groupFilter === "none" ? " active" : ""}`}
-              onClick={() => setGroupFilter("none")}
-            >
-              Ungrouped
-            </button>
-            {categories.map((c) => (
-              <button
-                key={c.id}
-                type="button"
-                className={`chip${groupFilter === c.id ? " active" : ""}`}
-                onClick={() => setGroupFilter(c.id)}
-              >
-                {c.name}
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
       </div>
 
+      <div className="items-browse-main">
       <BoEditSheet
         open={Boolean(editMods)}
         onClose={() => {
@@ -1105,6 +1102,8 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
             })}
           </tbody>
         </table>
+      </div>
+      </div>
       </div>
 
       <BoEditSheet
