@@ -11,6 +11,12 @@ import { isBuiltinTender, sortPaymentMethods } from "../paymentMethods.js";
 import { owned } from "../tenant.js";
 import { requireAuth, requireRole, type AuthedRequest } from "../auth.js";
 import { normalizeOrderingDomain, orderingCnameTarget } from "../orderingHost.js";
+import {
+  STRIPE_PUBLISHABLE_KEY,
+  STRIPE_SECRET_KEY,
+  paymentGatewayStatus,
+  writeSetting,
+} from "../services/paymentGateway.js";
 
 const SECRET_IN_TEXT = /(sk_live_|sk_test_|whsec_|TWILIO_|STRIPE_SECRET|AUTH_TOKEN|\bAC[0-9a-f]{32}\b)/i;
 
@@ -54,10 +60,49 @@ settingsRouter.get("/", async (req: AuthedRequest, res) => {
     textPay: {
       message: (map[TEXT_PAY_MESSAGE_KEY] ?? "").trim() || DEFAULT_TEXT_PAY_MESSAGE,
     },
+    paymentsGateway: await paymentGatewayStatus(store.id),
     taxes,
     paymentTypes,
     registers,
   });
+});
+
+settingsRouter.patch("/payments-gateway", requireRole("owner", "manager"), async (req: AuthedRequest, res) => {
+  const parsed = z
+    .object({
+      publishableKey: z.string().optional(),
+      secretKey: z.string().optional(),
+      clearSecret: z.boolean().optional(),
+      clearPublishable: z.boolean().optional(),
+    })
+    .safeParse(req.body ?? {});
+  if (!parsed.success) {
+    return res.status(400).json({ error: "Check the Stripe keys and try again." });
+  }
+  const storeId = req.user!.storeId;
+  const { publishableKey, secretKey, clearSecret, clearPublishable } = parsed.data;
+
+  if (clearPublishable) {
+    await writeSetting(storeId, STRIPE_PUBLISHABLE_KEY, "");
+  } else if (publishableKey !== undefined) {
+    const key = publishableKey.trim();
+    if (key && !/^pk_(test|live)_/.test(key)) {
+      return res.status(400).json({ error: "Publishable key should start with pk_test_ or pk_live_." });
+    }
+    await writeSetting(storeId, STRIPE_PUBLISHABLE_KEY, key);
+  }
+
+  if (clearSecret) {
+    await writeSetting(storeId, STRIPE_SECRET_KEY, "");
+  } else if (secretKey !== undefined) {
+    const key = secretKey.trim();
+    if (key && !/^sk_(test|live)_/.test(key)) {
+      return res.status(400).json({ error: "Secret key should start with sk_test_ or sk_live_." });
+    }
+    if (key) await writeSetting(storeId, STRIPE_SECRET_KEY, key);
+  }
+
+  res.json({ ok: true, paymentsGateway: await paymentGatewayStatus(storeId) });
 });
 
 settingsRouter.patch("/text-pay", requireRole("owner", "manager"), async (req: AuthedRequest, res) => {
