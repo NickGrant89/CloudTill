@@ -358,28 +358,30 @@ textarea:focus-visible {
   top: var(--safe-top);
   z-index: 15;
   display: flex;
-  gap: 8px;
+  gap: 10px;
   overflow-x: auto;
   margin: 0 -16px 8px;
-  padding: 10px 16px;
+  padding: 12px 20px;
   background: rgba(244, 241, 236, 0.94);
   backdrop-filter: blur(14px);
   scrollbar-width: none;
   scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
 }
 
 .chips::-webkit-scrollbar { display: none; }
 
 .chip {
   flex: 0 0 auto;
-  min-height: 36px;
+  min-height: 40px;
   border-radius: 999px;
-  padding: 0 14px;
+  padding: 0 16px;
   background: var(--panel);
   color: var(--ink);
   border: 1px solid var(--line);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
+  white-space: nowrap;
   scroll-snap-align: start;
 }
 

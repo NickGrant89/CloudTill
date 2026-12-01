@@ -896,9 +896,25 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
         <span style={{ color: "var(--muted)" }}>{filtered.length} items</span>
       </div>
 
-      <div className="items-group-filters" style={{ marginBottom: 12 }}>
-        <div className="items-group-filter-mobile">
-          <div className="items-group-filter-quick" role="group" aria-label="Quick filters">
+      <div className="items-group-filters">
+        <label className="items-group-filter-select-field">
+          <span className="items-group-filter-label">Group</span>
+          <select
+            aria-label="Filter by group"
+            value={groupFilter}
+            onChange={(e) => setGroupFilter(e.target.value)}
+          >
+            <option value="all">All groups</option>
+            <option value="none">Ungrouped</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="items-group-filters-scroller">
+          <div className="chip-row items-group-filters-chips" role="tablist" aria-label="Quick group filters">
             <button
               type="button"
               className={`chip${groupFilter === "all" ? " active" : ""}`}
@@ -913,51 +929,17 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
             >
               Ungrouped
             </button>
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                className={`chip${groupFilter === c.id ? " active" : ""}`}
+                onClick={() => setGroupFilter(c.id)}
+              >
+                {c.name}
+              </button>
+            ))}
           </div>
-          <label className="items-group-filter-select-field">
-            <span className="items-group-filter-label">Filter group</span>
-            <select
-              aria-label="Filter by group"
-              value={groupFilter === "all" || groupFilter === "none" ? "" : groupFilter}
-              onChange={(e) => {
-                const next = e.target.value;
-                setGroupFilter(next ? next : "all");
-              }}
-            >
-              <option value="">All groups (overview)</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-        <div className="chip-row items-group-filters-chips" role="tablist" aria-label="Filter by group">
-          <button
-            type="button"
-            className={`chip${groupFilter === "all" ? " active" : ""}`}
-            onClick={() => setGroupFilter("all")}
-          >
-            All
-          </button>
-          <button
-            type="button"
-            className={`chip${groupFilter === "none" ? " active" : ""}`}
-            onClick={() => setGroupFilter("none")}
-          >
-            Ungrouped
-          </button>
-          {categories.map((c) => (
-            <button
-              key={c.id}
-              type="button"
-              className={`chip${groupFilter === c.id ? " active" : ""}`}
-              onClick={() => setGroupFilter(c.id)}
-            >
-              {c.name}
-            </button>
-          ))}
         </div>
       </div>
 
