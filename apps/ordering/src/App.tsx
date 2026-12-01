@@ -1,4 +1,4 @@
-import { isDealPizzaItem } from "@cloudtill/shared";
+import { isBogoDealItem } from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
 import { BogoDeal } from "./BogoDeal";
 
@@ -837,7 +837,7 @@ export function App() {
           ))}
         </div>
 
-        {view === "item" && modItem && isDealPizzaItem(modItem.name) ? (
+        {view === "item" && modItem && isBogoDealItem(modItem.name) ? (
           <BogoDeal
             item={modItem}
             catalog={items}
