@@ -61,19 +61,19 @@ for (const [item, mods] of [
   const iRightHalf = roleIndex(ordered, (g) => /right/i.test(g) && /half/i.test(g) && !/extra/i.test(g) && !/sauce/i.test(g) && !/remove/i.test(g));
   const iRightExtras = roleIndex(ordered, (g) => /extras \(RIGHT half\)/i.test(g));
 
-  // Size → Base → Sauce L → Left half → Left removes → Left extras →
-  // Sauce R → Right half → Right removes → Right extras
+  // Size → Base → Sauce L → Left half → Left extras → Left removes →
+  // Sauce R → Right half → Right extras → Right removes (remove last)
   const chain = [
     iSize,
     iBase,
     iSauceL,
     iLeftHalf,
-    iLeftRem,
     iLeftExtras,
+    iLeftRem,
     iSauceR,
     iRightHalf,
-    iRightRem,
     iRightExtras,
+    iRightRem,
   ];
   for (let i = 1; i < chain.length; i++) {
     if (chain[i] === -1 || chain[i - 1] === -1) continue;
@@ -203,7 +203,7 @@ const fSauceL = firstOnly.findIndex((m) => /Sauce \(LEFT/i.test(m.groupName ?? "
 const fLeft = firstOnly.findIndex((m) => /· Left half$/i.test(m.groupName ?? ""));
 const fSauceR = firstOnly.findIndex((m) => /Sauce \(RIGHT/i.test(m.groupName ?? ""));
 const fExtraR = firstOnly.findIndex((m) => /Extras \(RIGHT/i.test(m.groupName ?? ""));
-// Working half order: Base → Sauce L → Left → Rem → Sauce R → … → Extras R
+// Half order within First: Base → Sauce L → Left → Left remove → Sauce R → Right extras
 const firstChain = [fBase, fSauceL, fLeft, fRem, fSauceR, fExtraR];
 for (let i = 1; i < firstChain.length; i++) {
   if (firstChain[i] === -1 || firstChain[i - 1] === -1) continue;

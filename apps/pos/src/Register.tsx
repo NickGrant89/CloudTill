@@ -132,7 +132,10 @@ function sortModsByItemGroups<T extends { groupName?: string }>(
   groups: { name: string }[],
   itemName?: string
 ): T[] {
-  if (itemName && (isHalfAndHalfWizardItem(itemName) || isDealPizzaItem(itemName))) {
+  if (
+    itemName &&
+    (isHalfAndHalfWizardItem(itemName) || isDealPizzaItem(itemName) || isConsolidatedPizzaItem(itemName))
+  ) {
     return prepareHalfAndHalfLineModifiers(itemName, mods).mods;
   }
   if (!groups.length || mods.length < 2) return mods;
@@ -158,7 +161,10 @@ function ModifierList({
   variant?: "default" | "halves-footer";
 }) {
   const useTicketRank = Boolean(
-    itemName && (isHalfAndHalfWizardItem(itemName) || isDealPizzaItem(itemName))
+    itemName &&
+      (isHalfAndHalfWizardItem(itemName) ||
+        isDealPizzaItem(itemName) ||
+        isConsolidatedPizzaItem(itemName))
   );
   const { mods: ordered, mirroredSauces } = prepareHalfAndHalfLineModifiers(itemName, mods);
   const sorted = useTicketRank

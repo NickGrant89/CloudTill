@@ -716,20 +716,20 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
 }
 
 const HALF_TICKET_BLOCK_RANK: Record<HalfAndHalfTicketBlock, number> = { shared: 0, left: 1, right: 2 };
-/** Within each half (working ticket order): sauce → pizza → removes → extras. */
+/** Within each half: sauce → pizza → extras → remove (remove last). */
 const HALF_TICKET_KIND_RANK: Record<HalfAndHalfTicketKind, number> = {
   size: 0,
   base: 1,
   sauce: 2,
   half: 3,
-  remove: 4,
-  extras: 5,
+  extras: 4,
+  remove: 5,
   other: 9,
 };
 
 /**
  * Whole-pizza menu / Create your own (4 x free toppings) / Collection:
- * Size → Base → Sauce → Options/Toppings → Remove.
+ * Size → Base → Sauce → Options/Toppings → Extras → Remove (remove last).
  */
 function menuPizzaModifierDisplayRank(groupName: string): number {
   const gn = stripDealPizzaSlotPrefix(groupName);
@@ -740,20 +740,24 @@ function menuPizzaModifierDisplayRank(groupName: string): number {
     return 200;
   }
   if (isMenuPizzaToppingsGroup(gn)) return 300;
-  if (isHalfAndHalfRemoveGroup(gn) || /^remove$/i.test(gn) || /remove topping/i.test(normRole(gn))) return 400;
-  if (isHalfAndHalfExtrasGroup(gn) || /extra/i.test(gn)) return 500;
+  if (isHalfAndHalfExtrasGroup(gn) || (/extra/i.test(gn) && !/remove/i.test(gn))) return 400;
+  if (isHalfAndHalfRemoveGroup(gn) || /^remove$/i.test(gn) || /remove topping/i.test(normRole(gn))) return 500;
   return 350;
 }
 
 /**
  * Sale / kitchen / receipt order for half-and-half (and each BOGO half pizza):
- * Size → Base → Sauce L → Left half → Left removes → Left extras →
- * Sauce R → Right half → Right removes → Right extras.
+ * Size → Base → Sauce L → Left pizza → Left extras → Left removes →
+ * Sauce R → Right pizza → Right extras → Right removes.
  * Buy one get one sorts the whole First pizza, then the whole Second.
- * (Mirrored sauce collapses to a single Sauce line before the left half.)
+ * Remove is always last on each pizza / half. Mirrored sauce drops the right sauce line.
  */
 export function halfAndHalfModifierDisplayRank(groupName: string): number {
   const { block, kind } = halfAndHalfTicketBlockAndKind(groupName);
+  // Unsised whole-pizza removes/extras sit after both halves; remove still last.
+  if (block === "shared" && (kind === "remove" || kind === "extras")) {
+    return 300 + HALF_TICKET_KIND_RANK[kind] * 10;
+  }
   return HALF_TICKET_BLOCK_RANK[block] * 100 + HALF_TICKET_KIND_RANK[kind] * 10;
 }
 
@@ -776,13 +780,21 @@ export function sortHalfAndHalfModifiersForDisplay<T extends { groupName?: strin
   });
 }
 
+function usesPizzaTicketOrder(itemName: string | undefined): boolean {
+  if (!itemName) return false;
+  return (
+    isHalfAndHalfWizardItem(itemName) ||
+    isDealPizzaTicketItem(itemName) ||
+    isConsolidatedPizzaItem(itemName)
+  );
+}
+
 /** Kitchen / sale display order for modifiers on a line item. */
 export function orderModifiersForDisplay<T extends { name?: string; groupName?: string }>(
   itemName: string | undefined,
   mods: T[]
 ): T[] {
-  if (!itemName) return mods;
-  if (!isHalfAndHalfWizardItem(itemName) && !isDealPizzaTicketItem(itemName)) return mods;
+  if (!usesPizzaTicketOrder(itemName)) return mods;
   return sortHalfAndHalfModifiersForDisplay(mods);
 }
 
@@ -802,10 +814,8 @@ export function prepareHalfAndHalfLineModifiers<T extends { name?: string; group
   itemName: string | undefined,
   mods: T[]
 ): { mods: T[]; mirroredSauces: boolean } {
-  if (!itemName) return { mods, mirroredSauces: false };
-  const isHh = isHalfAndHalfWizardItem(itemName);
-  const isDeal = isDealPizzaTicketItem(itemName);
-  if (!isHh && !isDeal) return { mods, mirroredSauces: false };
+  if (!usesPizzaTicketOrder(itemName)) return { mods, mirroredSauces: false };
+  const isDeal = isDealPizzaTicketItem(itemName ?? "");
 
   // BOGO: mirror and order each pizza on its own, First whole then Second whole.
   if (isDeal && mods.some((m) => isBogoSlotTicketGroupName(m.groupName))) {
