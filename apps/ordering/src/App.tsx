@@ -342,8 +342,12 @@ export function App() {
   const [view, setView] = useState<View>("menu");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const [modeChosen, setModeChosen] = useState(() => Boolean(readMode(resolveStoreSlug())));
-  const [fulfillment, setFulfillment] = useState<Fulfillment>(() => readMode(resolveStoreSlug()) ?? "pickup");
+  const savedMode = readMode(resolveStoreSlug());
+  const [modeChosen, setModeChosen] = useState(() => Boolean(savedMode));
+  const [fulfillment, setFulfillment] = useState<Fulfillment>(() => savedMode ?? "pickup");
+  /** Delivery must clear postcode before the menu; eat in / collection skip this. */
+  const [deliveryCleared, setDeliveryCleared] = useState(() => savedMode !== "delivery");
+  const [deliveryChecking, setDeliveryChecking] = useState(false);
   const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(null);
   const [address, setAddress] = useState("");
   const [postcode, setPostcode] = useState("");
@@ -353,6 +357,7 @@ export function App() {
   const [unit, setUnit] = useState("");
   const [deliveryInstructions, setDeliveryInstructions] = useState("");
   const [note, setNote] = useState("");
+  const menuUnlocked = modeChosen && (fulfillment !== "delivery" || deliveryCleared);
   const [cardName, setCardName] = useState("");
   const [cardNumber, setCardNumber] = useState("");
   const [cardExp, setCardExp] = useState("");
@@ -489,30 +494,43 @@ export function App() {
   const estimateLabel = (f: Fulfillment) => ordering.estimates[f] ?? "";
 
   function chooseMode(next: Fulfillment) {
-    setFulfillment(next);
-    setModeChosen(true);
-    writeMode(slug, next);
     setError("");
     setDeliveryCheckMsg("");
-    if (next !== "delivery") {
+    setFulfillment(next);
+    setModeChosen(true);
+    setView("menu");
+    setModItem(null);
+    if (next === "delivery") {
+      setDeliveryCleared(false);
       setMatchedDeliveryFee(null);
       setDeliveryAreaName("");
+      writeMode(slug, null);
+      return;
     }
-    if (view === "item") {
-      setModItem(null);
-      setView("menu");
-    }
+    setDeliveryCleared(true);
+    setMatchedDeliveryFee(null);
+    setDeliveryAreaName("");
+    writeMode(slug, next);
   }
 
-  async function verifyDeliveryArea(nextSubtotal = subtotal): Promise<{ ok: boolean; message: string }> {
-    if (fulfillment !== "delivery") return { ok: true, message: "" };
+  async function verifyDeliveryArea(
+    nextSubtotal = subtotal,
+    postcodeOverride?: string
+  ): Promise<{ ok: boolean; message: string; feeCents?: number; areaName?: string; minimumCents?: number }> {
+    const code = (postcodeOverride ?? postcode).trim();
     if (!(deliveryQuote?.areasConfigured || (deliveryQuote?.areas?.length ?? 0) > 0)) {
+      // No areas configured — still require a postcode, then allow delivery at the default fee.
+      if (!code) {
+        const message = "Enter your postcode so we can check delivery.";
+        setDeliveryCheckMsg(message);
+        return { ok: false, message };
+      }
       setMatchedDeliveryFee(null);
       setDeliveryAreaName("");
       setDeliveryCheckMsg("");
-      return { ok: true, message: "" };
+      return { ok: true, message: "", feeCents: deliveryQuote?.feeCents };
     }
-    if (!postcode.trim()) {
+    if (!code) {
       const message = "Enter your postcode so we can check delivery.";
       setDeliveryCheckMsg(message);
       setMatchedDeliveryFee(null);
@@ -522,21 +540,29 @@ export function App() {
       const res = await fetch(`/api/public/stores/${slug}/delivery-check`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ postcode: postcode.trim(), subtotalCents: nextSubtotal }),
+        body: JSON.stringify({ postcode: code, subtotalCents: nextSubtotal }),
       });
       const data = await res.json();
       if (!data.ok) {
-        const message = data.message || "We can't deliver there.";
+        const message = data.message || "Sorry — that postcode is outside our delivery areas.";
         setDeliveryCheckMsg(message);
         setMatchedDeliveryFee(null);
         setDeliveryAreaName("");
         return { ok: false, message };
       }
-      setMatchedDeliveryFee(typeof data.feeCents === "number" ? data.feeCents : null);
-      setDeliveryAreaName(data.areaName || "");
-      const message = data.areaName ? `Delivering to ${data.areaName}` : "";
+      const feeCents = typeof data.feeCents === "number" ? data.feeCents : undefined;
+      const areaName = data.areaName || "";
+      setMatchedDeliveryFee(feeCents ?? null);
+      setDeliveryAreaName(areaName);
+      const message = areaName ? `Delivering to ${areaName}` : "We can deliver to that postcode.";
       setDeliveryCheckMsg(message);
-      return { ok: true, message };
+      return {
+        ok: true,
+        message,
+        feeCents,
+        areaName,
+        minimumCents: typeof data.minimumCents === "number" ? data.minimumCents : undefined,
+      };
     } catch {
       const message = "Could not check that postcode. Try again.";
       setDeliveryCheckMsg(message);
@@ -544,19 +570,29 @@ export function App() {
     }
   }
 
-  useEffect(() => {
-    if (!modeChosen || fulfillment !== "delivery") return;
-    if (!postcode.trim()) {
-      setMatchedDeliveryFee(null);
-      setDeliveryAreaName("");
+  async function confirmDeliveryPostcode() {
+    setDeliveryChecking(true);
+    setError("");
+    const check = await verifyDeliveryArea(0);
+    setDeliveryChecking(false);
+    if (!check.ok) {
+      setDeliveryCleared(false);
+      writeMode(slug, null);
       return;
     }
+    setDeliveryCleared(true);
+    writeMode(slug, "delivery");
+  }
+
+  useEffect(() => {
+    if (!menuUnlocked || fulfillment !== "delivery" || !deliveryCleared) return;
+    if (!postcode.trim()) return;
     const id = window.setTimeout(() => {
       void verifyDeliveryArea();
-    }, 350);
+    }, 400);
     return () => window.clearTimeout(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce postcode/subtotal only
-  }, [postcode, subtotal, fulfillment, modeChosen, slug]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- debounce basket minimum re-check only
+  }, [subtotal, fulfillment, menuUnlocked, deliveryCleared, slug]);
 
   function openItem(item: Item) {
     const initial: Record<string, Modifier[]> = {};
@@ -621,8 +657,12 @@ export function App() {
   }
 
   function addItem(item: Item) {
-    if (!modeChosen) {
-      setToast("Choose Delivery, Eat in, or Collection first");
+    if (!menuUnlocked) {
+      setToast(
+        fulfillment === "delivery" && modeChosen
+          ? "Check your postcode before ordering"
+          : "Choose Delivery, Eat in, or Collection first"
+      );
       return;
     }
     if (item.soldOut) {
@@ -955,7 +995,7 @@ export function App() {
         </header>
         )}
 
-        {!ordering.open && view === "menu" && modeChosen && (
+        {!ordering.open && view === "menu" && menuUnlocked && (
           <p className="closed-banner" role="status">
             {pausedMessage(ordering)}. You can still look at the menu and fill your basket.
           </p>
@@ -971,14 +1011,57 @@ export function App() {
                   <strong>{fulfillmentLabel(option)}</strong>
                   <span>
                     {option === "delivery"
-                      ? deliveryQuote?.areasConfigured
-                        ? "We’ll check your postcode against our delivery areas"
-                        : `About ${estimateLabel("delivery")}`
+                      ? "We’ll check your postcode before the menu"
                       : `About ${estimateLabel(option)}`}
                   </span>
                 </button>
               ))}
             </div>
+          </section>
+        ) : fulfillment === "delivery" && !deliveryCleared ? (
+          <section className="mode-gate delivery-postcode-gate" aria-label="Check delivery postcode">
+            <button type="button" className="back" onClick={() => { setModeChosen(false); writeMode(slug, null); }}>
+              ← Change order type
+            </button>
+            <h2>Delivery postcode</h2>
+            <p className="muted">
+              Enter your postcode so we can check our delivery areas before you start ordering.
+              {deliveryQuote?.areas?.length
+                ? ` We deliver to: ${deliveryQuote.areas.map((area) => area.name).join(", ")}.`
+                : ""}
+            </p>
+            <label className="field">
+              <span>Postcode</span>
+              <input
+                value={postcode}
+                autoComplete="postal-code"
+                autoFocus
+                placeholder="e.g. LU1 1AA"
+                onChange={(e) => {
+                  setPostcode(e.target.value.toUpperCase());
+                  setDeliveryCheckMsg("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    void confirmDeliveryPostcode();
+                  }
+                }}
+              />
+            </label>
+            {deliveryCheckMsg && (
+              <p className={`delivery-area-msg${deliveryCheckMsg.startsWith("Delivering") || deliveryCheckMsg.startsWith("We can") ? " ok" : ""}`}>
+                {deliveryCheckMsg}
+              </p>
+            )}
+            <button
+              type="button"
+              className="place-btn"
+              disabled={deliveryChecking || !postcode.trim()}
+              onClick={() => void confirmDeliveryPostcode()}
+            >
+              {deliveryChecking ? "Checking…" : "Check delivery"}
+            </button>
           </section>
         ) : (
           <>
@@ -994,22 +1077,24 @@ export function App() {
             </button>
           ))}
         </div>
-        {fulfillment === "delivery" && (deliveryQuote?.areasConfigured || (deliveryQuote?.areas?.length ?? 0) > 0) && view === "menu" && (
+        {fulfillment === "delivery" && view === "menu" && (
           <div className="delivery-area-bar">
-            <label className="field" style={{ margin: 0, flex: 1 }}>
-              <span>Delivery postcode</span>
-              <input
-                value={postcode}
-                autoComplete="postal-code"
-                placeholder="e.g. LU1 1AA"
-                onChange={(e) => setPostcode(e.target.value.toUpperCase())}
-              />
-            </label>
-            <p className={`delivery-area-msg${deliveryCheckMsg.startsWith("Delivering") ? " ok" : ""}`}>
-              {deliveryCheckMsg ||
-                (deliveryQuote?.areas?.length
-                  ? `We deliver to: ${deliveryQuote.areas.map((area) => area.name).join(", ")}`
-                  : "Enter your postcode to check delivery")}
+            <p className={`delivery-area-msg${deliveryAreaName || matchedDeliveryFee !== null ? " ok" : ""}`}>
+              {deliveryAreaName
+                ? `Delivering to ${deliveryAreaName}${typeof matchedDeliveryFee === "number" ? ` · ${matchedDeliveryFee ? money(matchedDeliveryFee) : "free delivery fee"}` : ""}`
+                : deliveryCheckMsg || (postcode ? `Postcode ${postcode}` : "Delivery")}
+              {" · "}
+              <button
+                type="button"
+                className="linkish"
+                style={{ minHeight: 0, padding: 0, background: "transparent", color: "var(--accent)", fontWeight: 800 }}
+                onClick={() => {
+                  setDeliveryCleared(false);
+                  writeMode(slug, null);
+                }}
+              >
+                Change postcode
+              </button>
             </p>
           </div>
         )}
@@ -1235,8 +1320,12 @@ export function App() {
           onContinue={() => {
             void (async () => {
               setError("");
-              if (!modeChosen) {
-                setError("Choose Delivery, Eat in, or Collection first.");
+              if (!menuUnlocked) {
+                setError(
+                  fulfillment === "delivery" && modeChosen
+                    ? "Check your postcode before checkout."
+                    : "Choose Delivery, Eat in, or Collection first."
+                );
                 return;
               }
               if (view !== "details" && view !== "pay") {
@@ -1298,7 +1387,7 @@ export function App() {
 
       {toast && <div className="toast" role="status">{toast}</div>}
 
-      {modeChosen && cartCount > 0 && view === "menu" && (
+      {menuUnlocked && cartCount > 0 && view === "menu" && (
         <div className="dock">
           <div>
             <strong>{money(total)}</strong>

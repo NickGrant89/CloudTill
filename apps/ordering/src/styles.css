@@ -827,6 +827,15 @@ textarea:focus-visible {
   border-radius: 20px;
 }
 
+.delivery-postcode-gate .place-btn {
+  width: 100%;
+  margin-top: 12px;
+}
+
+.delivery-postcode-gate .back {
+  margin-bottom: 8px;
+}
+
 .mode-gate h2 {
   margin: 0 0 6px;
   letter-spacing: -0.03em;
