@@ -363,12 +363,23 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
   const [showForm, setShowForm] = useState(false);
   const [showGroups, setShowGroups] = useState(false);
   const [newGroupName, setNewGroupName] = useState("");
+  const [newGroupColor, setNewGroupColor] = useState("#2F6F4E");
   const [groupBusy, setGroupBusy] = useState(false);
   const [groupMsg, setGroupMsg] = useState("");
   const [renamingGroupId, setRenamingGroupId] = useState<string | null>(null);
   const [renameGroupValue, setRenameGroupValue] = useState("");
   const [deleteGroupId, setDeleteGroupId] = useState<string | null>(null);
   const [deleteMoveToId, setDeleteMoveToId] = useState("");
+  const GROUP_COLOR_CHOICES = [
+    "#2F6F4E",
+    "#0D9488",
+    "#1D4ED8",
+    "#7C3AED",
+    "#BE123C",
+    "#C2410C",
+    "#A16207",
+    "#334155",
+  ] as const;
   const [editMods, setEditMods] = useState<{ id: string; name: string } | null>(null);
   const [editItem, setEditItem] = useState<(typeof items)[number] | null>(null);
   const [editForm, setEditForm] = useState({
@@ -586,9 +597,10 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
     try {
       await api("/catalog/categories", {
         method: "POST",
-        body: JSON.stringify({ name }),
+        body: JSON.stringify({ name, color: newGroupColor }),
       });
       setNewGroupName("");
+      setNewGroupColor("#2F6F4E");
       setGroupMsg(`Group “${name}” added`);
       await load();
     } catch (err) {
@@ -618,6 +630,27 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
       await load();
     } catch (err) {
       setGroupMsg(err instanceof Error ? err.message : "Could not rename group");
+    } finally {
+      setGroupBusy(false);
+    }
+  }
+
+  async function setGroupColor(categoryId: string, color: string, groupName: string) {
+    const next = color.trim();
+    if (!/^#[0-9A-Fa-f]{6}$/.test(next)) return;
+    const current = categories.find((c) => c.id === categoryId)?.color;
+    if ((current || "").toLowerCase() === next.toLowerCase()) return;
+    setGroupBusy(true);
+    setGroupMsg("");
+    try {
+      await api(`/catalog/categories/${categoryId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ color: next }),
+      });
+      setGroupMsg(`Colour saved for “${groupName}”.`);
+      await load();
+    } catch (err) {
+      setGroupMsg(err instanceof Error ? err.message : "Could not save group colour");
     } finally {
       setGroupBusy(false);
     }
@@ -715,15 +748,37 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
         <form className="panel-box" onSubmit={(e) => void createGroup(e)}>
           <h3>Item groups</h3>
           <p style={{ color: "var(--muted)", marginTop: 0 }}>
-            Groups organise the menu (Drinks, Food, Retail…). Drag to reorder — the till uses the same chip order.
+            Groups organise the menu (Drinks, Food, Retail…). Pick a colour for the till group tiles. Drag to reorder —
+            the till uses the same chip order.
           </p>
-          <div className="toolbar" style={{ marginBottom: 12 }}>
+          <div className="toolbar" style={{ marginBottom: 12, alignItems: "center" }}>
             <input
               placeholder="New group name"
               value={newGroupName}
               onChange={(e) => setNewGroupName(e.target.value)}
               required
             />
+            <label className="group-color-field" title="Group colour on the till">
+              <span className="sr-only">Colour</span>
+              <input
+                type="color"
+                value={newGroupColor}
+                onChange={(e) => setNewGroupColor(e.target.value)}
+                aria-label="New group colour"
+              />
+            </label>
+            <div className="group-color-swatches" role="group" aria-label="Suggested colours">
+              {GROUP_COLOR_CHOICES.map((swatch) => (
+                <button
+                  key={swatch}
+                  type="button"
+                  className={`group-color-swatch${newGroupColor.toLowerCase() === swatch.toLowerCase() ? " is-active" : ""}`}
+                  style={{ backgroundColor: swatch }}
+                  aria-label={`Use colour ${swatch}`}
+                  onClick={() => setNewGroupColor(swatch)}
+                />
+              ))}
+            </div>
             <button type="submit" disabled={groupBusy}>
               {groupBusy ? "Saving…" : "Add group"}
             </button>
@@ -740,16 +795,19 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
               {categories.map((c, groupIndex) => {
                 const count = itemCountInGroup(c.id);
                 const deleting = deleteGroupId === c.id;
+                const groupColor = c.color || "#2F6F4E";
                 return (
                   <li
                     key={c.id}
                     data-drag-index={groupIndex}
+                    className="item-group-row"
                     style={{
                       display: "flex",
                       flexDirection: "column",
                       gap: 6,
                       padding: "10px 12px",
                       border: "1px solid var(--line)",
+                      borderLeft: `6px solid ${groupColor}`,
                       borderRadius: 10,
                     }}
                   >
@@ -788,6 +846,29 @@ function CatalogPage({ multiStore }: { multiStore: boolean }) {
                       ) : (
                         <>
                           <strong style={{ color: "var(--ink)", flex: 1 }}>{c.name}</strong>
+                          <label className="group-color-field" title="Till tile colour">
+                            <span className="sr-only">Colour for {c.name}</span>
+                            <input
+                              type="color"
+                              value={groupColor}
+                              disabled={groupBusy || deleting}
+                              aria-label={`Colour for ${c.name}`}
+                              onChange={(e) => void setGroupColor(c.id, e.target.value, c.name)}
+                            />
+                          </label>
+                          <div className="group-color-swatches" role="group" aria-label={`Colours for ${c.name}`}>
+                            {GROUP_COLOR_CHOICES.map((swatch) => (
+                              <button
+                                key={swatch}
+                                type="button"
+                                className={`group-color-swatch${groupColor.toLowerCase() === swatch.toLowerCase() ? " is-active" : ""}`}
+                                style={{ backgroundColor: swatch }}
+                                disabled={groupBusy || deleting}
+                                aria-label={`Set ${c.name} to ${swatch}`}
+                                onClick={() => void setGroupColor(c.id, swatch, c.name)}
+                              />
+                            ))}
+                          </div>
                           <span style={{ color: "var(--muted)", fontSize: "0.88rem" }}>
                             {count} item{count === 1 ? "" : "s"}
                           </span>
