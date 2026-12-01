@@ -1,6 +1,7 @@
 import {
   groupHalfAndHalfModifierLines,
   groupModifierLines,
+  groupPizzaTicketForDisplay,
   isHalfAndHalfWizardItem,
   prepareHalfAndHalfLineModifiers,
 } from "@cloudtill/shared";
@@ -573,7 +574,18 @@ export function KitchenScreen({
                     {o.lines.map((l) => {
                       const raw = parseMods(l.modifiersJson);
                       const { mods, mirroredSauces } = prepareHalfAndHalfLineModifiers(l.name, raw);
+                      const pizzaRows = groupPizzaTicketForDisplay(l.name, mods, { mirroredSauces });
                       const useHalfLayout = isHalfAndHalfWizardItem(l.name);
+                      const displayBlocks = pizzaRows
+                        ? null
+                        : useHalfLayout
+                          ? groupHalfAndHalfModifierLines(l.name, mods, { mirroredSauces })
+                          : groupModifierLines(mods).map((b) => ({
+                              groupName: b.groupName,
+                              heading: b.groupName ?? "",
+                              names: b.names,
+                            }));
+                      let lastSlot: string | null = null;
                       return (
                         <li key={l.id}>
                           <button
@@ -587,25 +599,39 @@ export function KitchenScreen({
                               {l.name}
                               {mods.length > 0 && (
                                 <span className="kds-mods">
-                                  {(useHalfLayout
-                                    ? groupHalfAndHalfModifierLines(l.name, mods, { mirroredSauces })
-                                    : groupModifierLines(mods).map((b) => ({
-                                        groupName: b.groupName,
-                                        heading: b.groupName ?? "",
-                                        names: b.names,
-                                      }))
-                                  ).map((block, index) => (
-                                    <span key={`${block.groupName ?? block.heading ?? "mods"}-${index}`}>
-                                      {block.heading && (
-                                        <span className="kds-mod-group">{block.heading}</span>
-                                      )}
-                                      {block.names.map((name, nameIndex) => (
-                                        <span key={`${name}-${nameIndex}`} className="kds-mod-name">
-                                          {name}
+                                  {pizzaRows
+                                    ? pizzaRows.map((row, index) => {
+                                        const showSlot = Boolean(row.slotLabel && row.slotLabel !== lastSlot);
+                                        if (row.slotLabel) lastSlot = row.slotLabel;
+                                        return (
+                                          <span
+                                            key={`${row.slotLabel ?? ""}-${row.label}-${index}`}
+                                            className="kds-mod-block"
+                                          >
+                                            {showSlot && (
+                                              <span className="kds-mod-slot">{row.slotLabel}</span>
+                                            )}
+                                            <span className="kds-mod-group">{row.label}</span>
+                                            {row.names.map((name, nameIndex) => (
+                                              <span key={`${name}-${nameIndex}`} className="kds-mod-name">
+                                                {name}
+                                              </span>
+                                            ))}
+                                          </span>
+                                        );
+                                      })
+                                    : displayBlocks?.map((block, index) => (
+                                        <span key={`${block.groupName ?? block.heading ?? "mods"}-${index}`}>
+                                          {block.heading && (
+                                            <span className="kds-mod-group">{block.heading}</span>
+                                          )}
+                                          {block.names.map((name, nameIndex) => (
+                                            <span key={`${name}-${nameIndex}`} className="kds-mod-name">
+                                              {name}
+                                            </span>
+                                          ))}
                                         </span>
                                       ))}
-                                    </span>
-                                  ))}
                                 </span>
                               )}
                               {l.note && <em>{l.note}</em>}

@@ -1,5 +1,6 @@
 import {
   groupHalfAndHalfModifierLines,
+  groupPizzaTicketForDisplay,
   isHalfAndHalfWizardItem,
   prepareHalfAndHalfLineModifiers,
 } from "./pizzaHalfAndHalfWizard.js";
@@ -68,6 +69,19 @@ export function receiptModifierLines(
 ) {
   const { mirroredSauces } = prepareHalfAndHalfLineModifiers(itemName, mods);
   const lines: string[] = [];
+  const pizzaRows = groupPizzaTicketForDisplay(itemName, mods, { mirroredSauces });
+  if (pizzaRows) {
+    let lastSlot: string | null | undefined = undefined;
+    for (const row of pizzaRows) {
+      if (row.slotLabel && row.slotLabel !== lastSlot) {
+        lines.push(`  -- ${row.slotLabel} --`);
+        lastSlot = row.slotLabel;
+      }
+      lines.push(`  ${row.label}`);
+      for (const name of row.names) lines.push(`    + ${name}`);
+    }
+    return lines;
+  }
   const blocks =
     itemName && isHalfAndHalfWizardItem(itemName)
       ? groupHalfAndHalfModifierLines(itemName, mods, { mirroredSauces })

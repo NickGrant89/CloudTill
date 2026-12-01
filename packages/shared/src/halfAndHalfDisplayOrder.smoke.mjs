@@ -8,6 +8,7 @@ import {
   halfAndHalfTicketGroupHeading,
   prepareHalfAndHalfLineModifiers,
   groupHalfAndHalfModifierLines,
+  groupPizzaTicketForDisplay,
 } from "../dist/pizzaHalfAndHalfWizard.js";
 import { receiptModifierLines as linesFromReceipt } from "../dist/receipt.js";
 import { halfAndHalfSelectedModifierPicks } from "../dist/pizzaHalfAndHalfWizard.js";
@@ -139,8 +140,8 @@ if (!priced[0]?.groupName?.includes("LEFT half")) {
 }
 
 const text = linesFromReceipt(presetMods, HALF_AND_HALF_PRESET_ITEM).join("\n");
-if (!text.includes("Remove Toppings (LEFT half)")) {
-  console.error("FAIL: receipt must show remove heading", text);
+if (!text.includes("LEFT · Remove") || !text.includes("No Jalapeno")) {
+  console.error("FAIL: receipt must show short remove label", text);
   process.exit(1);
 }
 
@@ -254,6 +255,26 @@ if (
   "Pizza Base|Pizza Sauce|Pizza Options|Remove Toppings"
 ) {
   console.error("FAIL: Collection menu order", collectionLabels);
+  process.exit(1);
+}
+
+const readable = groupPizzaTicketForDisplay('Buy one get one 16"', bogoMods);
+if (!readable?.length) {
+  console.error("FAIL: readable pizza ticket rows missing");
+  process.exit(1);
+}
+const readableText = readable.map((r) => `${r.slotLabel ?? ""}|${r.label}|${r.names.join(",")}`);
+if (!readableText[0]?.startsWith("FIRST|Base|")) {
+  console.error("FAIL: readable ticket should start FIRST Base", readableText);
+  process.exit(1);
+}
+if (!readable.some((r) => r.slotLabel === "SECOND" && r.label === "Base")) {
+  console.error("FAIL: readable ticket needs SECOND Base", readableText);
+  process.exit(1);
+}
+const receipt = linesFromReceipt(bogoMods, 'Buy one get one 16"').join("\n");
+if (!receipt.includes("-- FIRST --") || !receipt.includes("LEFT · Sauce")) {
+  console.error("FAIL: printable ticket should use short section labels", receipt);
   process.exit(1);
 }
 

@@ -4,6 +4,7 @@ import {
   displayModifierGroupLabel,
   groupHalfAndHalfModifierLines,
   groupModifierLines,
+  groupPizzaTicketForDisplay,
   isConsolidatedPizzaItem,
   halfAndHalfRemoveSelectionGroupId,
   halfAndHalfRemoveSelectionKey,
@@ -172,8 +173,10 @@ function ModifierList({
     : groups?.length
       ? sortModsByItemGroups(mods, groups, itemName)
       : mods;
+  const pizzaRows =
+    variant === "default" ? groupPizzaTicketForDisplay(itemName, sorted, { mirroredSauces }) : null;
   const hhBlocks =
-    itemName && isHalfAndHalfWizardItem(itemName)
+    !pizzaRows && itemName && isHalfAndHalfWizardItem(itemName)
       ? groupHalfAndHalfModifierLines(itemName, sorted, { mirroredSauces })
       : null;
   const legacyBlocks = groupModifierLines(sorted);
@@ -183,6 +186,28 @@ function ModifierList({
         ...b,
         heading: displayModifierGroupLabel(itemName, b.groupName, { mirroredSauces }) ?? b.groupName,
       }));
+  if (pizzaRows?.length) {
+    let lastSlot: string | null = null;
+    return (
+      <ul className="mod-list mod-list--pizza-ticket">
+        {pizzaRows.map((row, index) => {
+          const showSlot = Boolean(row.slotLabel && row.slotLabel !== lastSlot);
+          if (row.slotLabel) lastSlot = row.slotLabel;
+          return (
+            <li key={`${row.slotLabel ?? ""}-${row.label}-${index}`} className="mod-pizza-row">
+              {showSlot && <div className="mod-slot">{row.slotLabel}</div>}
+              <div className="mod-group">{row.label}</div>
+              {row.names.map((name, nameIndex) => (
+                <div key={`${name}-${nameIndex}`} className="mod-name">
+                  {name}
+                </div>
+              ))}
+            </li>
+          );
+        })}
+      </ul>
+    );
+  }
   if (!displayBlocks.length) return null;
   if (variant === "halves-footer") {
     return (
