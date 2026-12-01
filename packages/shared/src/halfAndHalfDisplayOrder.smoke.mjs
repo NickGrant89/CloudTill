@@ -61,17 +61,18 @@ for (const [item, mods] of [
   const iRightHalf = roleIndex(ordered, (g) => /right/i.test(g) && /half/i.test(g) && !/extra/i.test(g) && !/sauce/i.test(g) && !/remove/i.test(g));
   const iRightExtras = roleIndex(ordered, (g) => /extras \(RIGHT half\)/i.test(g));
 
-  // Size → Base → Left (removes, sauce, pizza, extras) → Right (same)
+  // Size → Base → Sauce L → Left half → Left removes → Left extras →
+  // Sauce R → Right half → Right removes → Right extras
   const chain = [
     iSize,
     iBase,
-    iLeftRem,
     iSauceL,
     iLeftHalf,
+    iLeftRem,
     iLeftExtras,
-    iRightRem,
     iSauceR,
     iRightHalf,
+    iRightRem,
     iRightExtras,
   ];
   for (let i = 1; i < chain.length; i++) {
@@ -202,13 +203,58 @@ const fSauceL = firstOnly.findIndex((m) => /Sauce \(LEFT/i.test(m.groupName ?? "
 const fLeft = firstOnly.findIndex((m) => /· Left half$/i.test(m.groupName ?? ""));
 const fSauceR = firstOnly.findIndex((m) => /Sauce \(RIGHT/i.test(m.groupName ?? ""));
 const fExtraR = firstOnly.findIndex((m) => /Extras \(RIGHT/i.test(m.groupName ?? ""));
-const firstChain = [fBase, fRem, fSauceL, fLeft, fSauceR, fExtraR];
+// Working half order: Base → Sauce L → Left → Rem → Sauce R → … → Extras R
+const firstChain = [fBase, fSauceL, fLeft, fRem, fSauceR, fExtraR];
 for (let i = 1; i < firstChain.length; i++) {
   if (firstChain[i] === -1 || firstChain[i - 1] === -1) continue;
   if (firstChain[i] <= firstChain[i - 1]) {
     console.error("FAIL: First pizza half order", firstOnly.map((m) => m.groupName), firstChain);
     process.exit(1);
   }
+}
+
+// Create your own (4 x free toppings) / Collection menu — not half-style.
+const menuBogoMods = [
+  { name: "Remove Olives", groupName: "First · Remove" },
+  { name: "Deep Crust", groupName: "First · Base" },
+  { name: "Chicken Tandoori", groupName: "First · Toppings" },
+  { name: "Tomato Base", groupName: "First · Sauce" },
+  { name: "Thin Crust", groupName: "Second · Base" },
+  { name: "BBQ Base", groupName: "Second · Sauce" },
+  { name: "Doner Meat", groupName: "Second · Create Your Own (4 x Free Toppings)" },
+  { name: "Remove Ham", groupName: "Second · Remove" },
+];
+const { mods: menuBogoOrdered } = prepareHalfAndHalfLineModifiers('Buy one get one 12"', menuBogoMods);
+const menuBogoLabels = menuBogoOrdered.map((m) => `${m.groupName}|${m.name}`);
+const expectMenuBogo = [
+  "First · Base|Deep Crust",
+  "First · Sauce|Tomato Base",
+  "First · Toppings|Chicken Tandoori",
+  "First · Remove|Remove Olives",
+  "Second · Base|Thin Crust",
+  "Second · Sauce|BBQ Base",
+  "Second · Create Your Own (4 x Free Toppings)|Doner Meat",
+  "Second · Remove|Remove Ham",
+];
+if (menuBogoLabels.join("\n") !== expectMenuBogo.join("\n")) {
+  console.error("FAIL: CYO/menu BOGO order", menuBogoLabels);
+  process.exit(1);
+}
+
+const collectionMods = [
+  { name: "Remove Chicken", groupName: "Remove Toppings" },
+  { name: "Hawaiian Pizza", groupName: "Pizza Options" },
+  { name: "Tomato Base", groupName: "Pizza Sauce" },
+  { name: "Thin Crust", groupName: "Pizza Base" },
+];
+const { mods: collectionOrdered } = prepareHalfAndHalfLineModifiers('Collection 12"', collectionMods);
+const collectionLabels = collectionOrdered.map((m) => m.groupName);
+if (
+  collectionLabels.join("|") !==
+  "Pizza Base|Pizza Sauce|Pizza Options|Remove Toppings"
+) {
+  console.error("FAIL: Collection menu order", collectionLabels);
+  process.exit(1);
 }
 
 console.log("ok half-and-half display order");

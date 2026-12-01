@@ -637,6 +637,34 @@ export function halfAndHalfMergedColumnOptions<
 type HalfAndHalfTicketBlock = "shared" | "left" | "right";
 type HalfAndHalfTicketKind = "size" | "base" | "remove" | "sauce" | "half" | "extras" | "other";
 
+function isMenuPizzaToppingsGroup(groupName: string): boolean {
+  const gn = stripDealPizzaSlotPrefix(groupName);
+  const role = normRole(gn);
+  if (/^options$/i.test(gn) || /pizza\s+options/i.test(role) || role === "pizza options") return true;
+  if (/^toppings$/i.test(gn)) return true;
+  if (/create your own/i.test(gn) || /create your own/i.test(role)) return true;
+  if (/free topping/i.test(gn) || /free topping/i.test(role)) return true;
+  return false;
+}
+
+/** True when this ticket uses left/right halves (not whole-pizza menu / CYO). */
+export function isHalfStyleTicketMods(mods: { groupName?: string }[]): boolean {
+  return mods.some((mod) => {
+    const gn = stripDealPizzaSlotPrefix(mod.groupName ?? "");
+    if (!gn) return false;
+    if (/^left half$/i.test(gn) || /^right half$/i.test(gn)) return true;
+    if (/^left pizza$/i.test(gn) || /^right pizza$/i.test(gn)) return true;
+    if (/^left toppings$/i.test(gn) || /^right toppings$/i.test(gn)) return true;
+    if (/sauce\s*\((left|right) half\)/i.test(gn)) return true;
+    if (halfAndHalfRemoveTicketSideFromGroupName(gn)) return true;
+    if (halfAndHalfExtrasTicketSideFromGroupName(gn)) return true;
+    if (normRole(gn) === "pizza sauce 2") return true;
+    if (isHalfAndHalfLeftGroup(gn) || isHalfAndHalfRightGroup(gn)) return true;
+    if (isHalfAndHalfExtrasGroup(gn)) return true;
+    return false;
+  });
+}
+
 function halfAndHalfTicketBlockAndKind(groupName: string): {
   block: HalfAndHalfTicketBlock;
   kind: HalfAndHalfTicketKind;
@@ -646,11 +674,14 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
 
   // Ticket headings written by halfAndHalfTicketGroupHeading / BOGO relabel.
   if (/^base$/i.test(gn)) return { block: "shared", kind: "base" };
-  if (/^left half$/i.test(gn)) return { block: "left", kind: "half" };
-  if (/^right half$/i.test(gn)) return { block: "right", kind: "half" };
+  if (/^left half$/i.test(gn) || /^left pizza$/i.test(gn) || /^left toppings$/i.test(gn)) {
+    return { block: "left", kind: "half" };
+  }
+  if (/^right half$/i.test(gn) || /^right pizza$/i.test(gn) || /^right toppings$/i.test(gn)) {
+    return { block: "right", kind: "half" };
+  }
   if (isSauceLeftTicketGroup(gn)) return { block: "left", kind: "sauce" };
   if (isSauceRightTicketGroup(gn)) return { block: "right", kind: "sauce" };
-  if (/^options$/i.test(gn) || /pizza\s+options/i.test(gn)) return { block: "left", kind: "half" };
 
   const role = normRole(gn);
   if (role === "size") return { block: "shared", kind: "size" };
@@ -661,8 +692,7 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
   if (isHalfAndHalfRemoveGroup(gn)) {
     const side = halfAndHalfColumnTailSide(halfAndHalfRemoveCatalogGroupName(gn));
     return {
-      // Whole-pizza remove lists sit with the left make-block (base → left → right).
-      block: side === "right" ? "right" : "left",
+      block: side === "right" ? "right" : side === "left" ? "left" : "shared",
       kind: "remove",
     };
   }
@@ -686,20 +716,39 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
 }
 
 const HALF_TICKET_BLOCK_RANK: Record<HalfAndHalfTicketBlock, number> = { shared: 0, left: 1, right: 2 };
-/** Within each half: removes → sauce → pizza → extras (kitchen make order). */
+/** Within each half (working ticket order): sauce → pizza → removes → extras. */
 const HALF_TICKET_KIND_RANK: Record<HalfAndHalfTicketKind, number> = {
   size: 0,
   base: 1,
-  remove: 2,
-  sauce: 3,
-  half: 4,
+  sauce: 2,
+  half: 3,
+  remove: 4,
   extras: 5,
   other: 9,
 };
 
 /**
- * Sale / kitchen / receipt order for half-and-half (and each BOGO pizza):
- * Size → Base → Left (removes, sauce, pizza, extras) → Right (same).
+ * Whole-pizza menu / Create your own (4 x free toppings) / Collection:
+ * Size → Base → Sauce → Options/Toppings → Remove.
+ */
+function menuPizzaModifierDisplayRank(groupName: string): number {
+  const gn = stripDealPizzaSlotPrefix(groupName);
+  if (!gn) return 900;
+  if (/^size$/i.test(gn) || normRole(gn) === "size") return 0;
+  if (/^base$/i.test(gn) || normRole(gn) === "pizza base") return 100;
+  if (isSauceLeftTicketGroup(gn) || isSauceRightTicketGroup(gn) || /^sauce$/i.test(gn) || /^pizza sauce/i.test(normRole(gn))) {
+    return 200;
+  }
+  if (isMenuPizzaToppingsGroup(gn)) return 300;
+  if (isHalfAndHalfRemoveGroup(gn) || /^remove$/i.test(gn) || /remove topping/i.test(normRole(gn))) return 400;
+  if (isHalfAndHalfExtrasGroup(gn) || /extra/i.test(gn)) return 500;
+  return 350;
+}
+
+/**
+ * Sale / kitchen / receipt order for half-and-half (and each BOGO half pizza):
+ * Size → Base → Sauce L → Left half → Left removes → Left extras →
+ * Sauce R → Right half → Right removes → Right extras.
  * Buy one get one sorts the whole First pizza, then the whole Second.
  * (Mirrored sauce collapses to a single Sauce line before the left half.)
  */
@@ -708,15 +757,20 @@ export function halfAndHalfModifierDisplayRank(groupName: string): number {
   return HALF_TICKET_BLOCK_RANK[block] * 100 + HALF_TICKET_KIND_RANK[kind] * 10;
 }
 
+function pizzaTicketModifierDisplayRank(groupName: string, halfStyle: boolean): number {
+  return halfStyle ? halfAndHalfModifierDisplayRank(groupName) : menuPizzaModifierDisplayRank(groupName);
+}
+
 export function sortHalfAndHalfModifiersForDisplay<T extends { groupName?: string }>(
   mods: T[]
 ): T[] {
+  const halfStyle = isHalfStyleTicketMods(mods);
   return [...mods].sort((a, b) => {
     const sa = dealPizzaSlotRank(a.groupName);
     const sb = dealPizzaSlotRank(b.groupName);
     if (sa !== sb) return sa - sb;
-    const ra = halfAndHalfModifierDisplayRank(a.groupName ?? "");
-    const rb = halfAndHalfModifierDisplayRank(b.groupName ?? "");
+    const ra = pizzaTicketModifierDisplayRank(a.groupName ?? "", halfStyle);
+    const rb = pizzaTicketModifierDisplayRank(b.groupName ?? "", halfStyle);
     if (ra !== rb) return ra - rb;
     return (a.groupName ?? "").localeCompare(b.groupName ?? "", undefined, { sensitivity: "base" });
   });
