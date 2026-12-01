@@ -683,6 +683,142 @@ textarea:focus-visible {
   white-space: nowrap;
 }
 
+.pizza-flow {
+  display: grid;
+  gap: 10px;
+  margin: 0 0 14px;
+}
+
+.pizza-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pizza-path-chip,
+.pizza-slot-chip {
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 700;
+  border: 1px solid transparent;
+}
+
+.pizza-path-chip.current,
+.pizza-slot-chip.active {
+  background: var(--accent-soft);
+  color: var(--accent-deep);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
+}
+
+.pizza-path-chip.done {
+  color: var(--ink);
+}
+
+.pizza-path-chip.todo {
+  opacity: 0.7;
+}
+
+.pizza-slot-row {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.pizza-step-done {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 14px;
+  text-align: left;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.pizza-step-done:hover:not(:disabled) {
+  background: #f7f4f0;
+  color: var(--ink);
+}
+
+.pizza-step-done-title {
+  font-weight: 800;
+  font-size: 0.85rem;
+}
+
+.pizza-step-done-summary {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 0.9rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pizza-step-done-edit {
+  color: var(--accent);
+  font-weight: 800;
+  font-size: 0.8rem;
+}
+
+.pizza-step-open {
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+}
+
+.pizza-step-open-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.pizza-step-open-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.pizza-step-open-head span {
+  color: var(--muted);
+  font-weight: 700;
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: var(--bg);
+  border-radius: 999px;
+  padding: 4px 8px;
+}
+
+.pizza-path-next {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.pizza-step-next {
+  width: 100%;
+  margin-top: 8px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.hh-side-label {
+  margin: 0 0 6px;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+
 .mode-gate {
   margin: 8px 0 24px;
   padding: 22px 18px;
