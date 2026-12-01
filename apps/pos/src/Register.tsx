@@ -1,5 +1,6 @@
 import {
   isBogoDealItem,
+  isDealPizzaItem,
   displayModifierGroupLabel,
   groupHalfAndHalfModifierLines,
   groupModifierLines,
@@ -125,13 +126,13 @@ interface TicketLine {
   modifiers: { name: string; priceCents: number; modifierId?: string; groupName?: string }[];
 }
 
-/** Sale / ticket modifier order — H&H uses L-before-R; others follow BO group order. */
+/** Sale / ticket modifier order — H&H / deals use ticket rank; others follow BO group order. */
 function sortModsByItemGroups<T extends { groupName?: string }>(
   mods: T[],
   groups: { name: string }[],
   itemName?: string
 ): T[] {
-  if (itemName && isHalfAndHalfWizardItem(itemName)) {
+  if (itemName && (isHalfAndHalfWizardItem(itemName) || isDealPizzaItem(itemName))) {
     return prepareHalfAndHalfLineModifiers(itemName, mods).mods;
   }
   if (!groups.length || mods.length < 2) return mods;
@@ -156,13 +157,15 @@ function ModifierList({
   /** Footer on H&H halves step: compact lines, no duplicate LEFT/RIGHT column headers. */
   variant?: "default" | "halves-footer";
 }) {
+  const useTicketRank = Boolean(
+    itemName && (isHalfAndHalfWizardItem(itemName) || isDealPizzaItem(itemName))
+  );
   const { mods: ordered, mirroredSauces } = prepareHalfAndHalfLineModifiers(itemName, mods);
-  const sorted =
-    itemName && isHalfAndHalfWizardItem(itemName)
-      ? ordered
-      : groups?.length
-        ? sortModsByItemGroups(mods, groups, itemName)
-        : mods;
+  const sorted = useTicketRank
+    ? ordered
+    : groups?.length
+      ? sortModsByItemGroups(mods, groups, itemName)
+      : mods;
   const hhBlocks =
     itemName && isHalfAndHalfWizardItem(itemName)
       ? groupHalfAndHalfModifierLines(itemName, sorted, { mirroredSauces })

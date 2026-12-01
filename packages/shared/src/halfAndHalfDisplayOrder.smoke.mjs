@@ -61,18 +61,17 @@ for (const [item, mods] of [
   const iRightHalf = roleIndex(ordered, (g) => /right/i.test(g) && /half/i.test(g) && !/extra/i.test(g) && !/sauce/i.test(g) && !/remove/i.test(g));
   const iRightExtras = roleIndex(ordered, (g) => /extras \(RIGHT half\)/i.test(g));
 
-  // Size → Base → Sauce L → Left half → Left removes → Left extras →
-  // Sauce R → Right half → Right removes → Right extras
+  // Size → Base → Left (removes, sauce, pizza, extras) → Right (same)
   const chain = [
     iSize,
     iBase,
+    iLeftRem,
     iSauceL,
     iLeftHalf,
-    iLeftRem,
     iLeftExtras,
+    iRightRem,
     iSauceR,
     iRightHalf,
-    iRightRem,
     iRightExtras,
   ];
   for (let i = 1; i < chain.length; i++) {
@@ -171,6 +170,45 @@ if (baseSatisfiedWithoutSize) {
 if (halfAndHalfHasExplicitSizeSelection(visible, emptySelected)) {
   console.error("FAIL: empty state must not count as size selected");
   process.exit(1);
+}
+
+const bogoMods = [
+  { name: "Thin Crust", groupName: "Second · Base" },
+  { name: "Thin Crust", groupName: "First · Base" },
+  { name: "Garlic Base", groupName: "Second · Sauce (LEFT half)" },
+  { name: "Tomato Base", groupName: "First · Sauce (LEFT half)" },
+  { name: "Spicy Beef Pizza", groupName: "Second · Right half" },
+  { name: "BBQ Base", groupName: "First · Sauce (RIGHT half)" },
+  { name: "Pepperoni Plus Pizza", groupName: "Second · Left half" },
+  { name: "Hawaiian Pizza", groupName: "First · Left half" },
+  { name: "Remove Green pepper", groupName: "Second · Remove Toppings (LEFT half)" },
+  { name: "Extra Olives", groupName: "First · Half & Half Extras (RIGHT half)" },
+  { name: "Remove Onion", groupName: "First · Remove Toppings (LEFT half)" },
+];
+const { mods: bogoOrdered } = prepareHalfAndHalfLineModifiers('Buy one get one 16"', bogoMods);
+const bogoLabels = bogoOrdered.map((m) => m.groupName);
+const firstIdx = bogoLabels.findIndex((g) => /^First\b/i.test(g));
+const secondIdx = bogoLabels.findIndex((g) => /^Second\b/i.test(g));
+const lastFirst = Math.max(...bogoLabels.map((g, i) => (/^First\b/i.test(g) ? i : -1)));
+const firstSecond = bogoLabels.findIndex((g) => /^Second\b/i.test(g));
+if (firstIdx < 0 || secondIdx < 0 || lastFirst >= firstSecond) {
+  console.error("FAIL: BOGO must list whole First pizza before Second", bogoLabels);
+  process.exit(1);
+}
+const firstOnly = bogoOrdered.filter((m) => /^First\b/i.test(m.groupName ?? ""));
+const fBase = firstOnly.findIndex((m) => /· Base$/i.test(m.groupName ?? ""));
+const fRem = firstOnly.findIndex((m) => /Remove/i.test(m.groupName ?? ""));
+const fSauceL = firstOnly.findIndex((m) => /Sauce \(LEFT/i.test(m.groupName ?? ""));
+const fLeft = firstOnly.findIndex((m) => /· Left half$/i.test(m.groupName ?? ""));
+const fSauceR = firstOnly.findIndex((m) => /Sauce \(RIGHT/i.test(m.groupName ?? ""));
+const fExtraR = firstOnly.findIndex((m) => /Extras \(RIGHT/i.test(m.groupName ?? ""));
+const firstChain = [fBase, fRem, fSauceL, fLeft, fSauceR, fExtraR];
+for (let i = 1; i < firstChain.length; i++) {
+  if (firstChain[i] === -1 || firstChain[i - 1] === -1) continue;
+  if (firstChain[i] <= firstChain[i - 1]) {
+    console.error("FAIL: First pizza half order", firstOnly.map((m) => m.groupName), firstChain);
+    process.exit(1);
+  }
 }
 
 console.log("ok half-and-half display order");

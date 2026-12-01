@@ -398,7 +398,7 @@ export function KitchenScreen({
             Sold out{soldOutCount ? ` · ${soldOutCount}` : ""}
           </button>
           <button type="button" onClick={() => void (drawer === "recent" ? setDrawer(null) : openRecent())}>
-            Done
+            Recall
           </button>
           <button type="button" aria-pressed={soundOn} onClick={() => setSoundOn((v) => !v)}>
             {soundOn ? "Sound on" : "Sound off"}

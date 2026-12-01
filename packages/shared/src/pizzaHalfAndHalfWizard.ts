@@ -93,6 +93,38 @@ export function isBogoSlotTicketGroupName(groupName: string | undefined): boolea
   return /^(first|second)\s*·/i.test((groupName ?? "").trim());
 }
 
+/** Drop leading `First ·` / `Second ·` so ticket ranks match a single pizza. */
+export function stripDealPizzaSlotPrefix(groupName: string): string {
+  return groupName.replace(/^(first|second)\s*·\s*/i, "").trim();
+}
+
+/** First pizza = 0, Second pizza = 1; unlabeled (collection) stays 0. */
+export function dealPizzaSlotRank(groupName: string | undefined): number {
+  const trimmed = (groupName ?? "").trim();
+  if (/^second\s*·/i.test(trimmed)) return 1;
+  return 0;
+}
+
+/** Buy one get one / Collection deal buttons — keep local to avoid import cycles with bogoDeal. */
+function isDealPizzaTicketItem(itemName: string | undefined): boolean {
+  return /^(buy one get one|collection)\s+(9|12|16)\s*(?:"|”|″)/i.test((itemName ?? "").trim());
+}
+
+function isSauceLeftTicketGroup(groupName: string): boolean {
+  const gn = stripDealPizzaSlotPrefix(groupName);
+  const role = normRole(gn);
+  if (role === "pizza sauce") return true;
+  if (/^sauce$/i.test(gn)) return true;
+  return /^sauce\s*\(left half\)$/i.test(gn);
+}
+
+function isSauceRightTicketGroup(groupName: string): boolean {
+  const gn = stripDealPizzaSlotPrefix(groupName);
+  const role = normRole(gn);
+  if (role === "pizza sauce 2") return true;
+  return /^sauce\s*\(right half\)$/i.test(gn);
+}
+
 /** Keep till-encoded labels (BOGO First/Second, half sides) when persisting over catalog names. */
 export function preserveHalfAndHalfTicketGroupName(
   incoming: string | undefined,
@@ -609,8 +641,17 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
   block: HalfAndHalfTicketBlock;
   kind: HalfAndHalfTicketKind;
 } {
-  const gn = groupName.trim();
+  const gn = stripDealPizzaSlotPrefix(groupName);
   if (!gn) return { block: "shared", kind: "other" };
+
+  // Ticket headings written by halfAndHalfTicketGroupHeading / BOGO relabel.
+  if (/^base$/i.test(gn)) return { block: "shared", kind: "base" };
+  if (/^left half$/i.test(gn)) return { block: "left", kind: "half" };
+  if (/^right half$/i.test(gn)) return { block: "right", kind: "half" };
+  if (isSauceLeftTicketGroup(gn)) return { block: "left", kind: "sauce" };
+  if (isSauceRightTicketGroup(gn)) return { block: "right", kind: "sauce" };
+  if (/^options$/i.test(gn) || /pizza\s+options/i.test(gn)) return { block: "left", kind: "half" };
+
   const role = normRole(gn);
   if (role === "size") return { block: "shared", kind: "size" };
   if (role === "pizza base") return { block: "shared", kind: "base" };
@@ -620,7 +661,8 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
   if (isHalfAndHalfRemoveGroup(gn)) {
     const side = halfAndHalfColumnTailSide(halfAndHalfRemoveCatalogGroupName(gn));
     return {
-      block: side === "right" ? "right" : side === "left" ? "left" : "shared",
+      // Whole-pizza remove lists sit with the left make-block (base → left → right).
+      block: side === "right" ? "right" : "left",
       kind: "remove",
     };
   }
@@ -644,21 +686,21 @@ function halfAndHalfTicketBlockAndKind(groupName: string): {
 }
 
 const HALF_TICKET_BLOCK_RANK: Record<HalfAndHalfTicketBlock, number> = { shared: 0, left: 1, right: 2 };
-/** Within each half: sauce → pizza → removes → extras (kitchen make order). */
+/** Within each half: removes → sauce → pizza → extras (kitchen make order). */
 const HALF_TICKET_KIND_RANK: Record<HalfAndHalfTicketKind, number> = {
   size: 0,
   base: 1,
-  sauce: 2,
-  half: 3,
-  remove: 4,
+  remove: 2,
+  sauce: 3,
+  half: 4,
   extras: 5,
   other: 9,
 };
 
 /**
- * Sale / kitchen / receipt order for half-and-half:
- * Size → Base → Sauce L → Left half → Left removes → Left extras →
- * Sauce R → Right half → Right removes → Right extras.
+ * Sale / kitchen / receipt order for half-and-half (and each BOGO pizza):
+ * Size → Base → Left (removes, sauce, pizza, extras) → Right (same).
+ * Buy one get one sorts the whole First pizza, then the whole Second.
  * (Mirrored sauce collapses to a single Sauce line before the left half.)
  */
 export function halfAndHalfModifierDisplayRank(groupName: string): number {
@@ -670,6 +712,9 @@ export function sortHalfAndHalfModifiersForDisplay<T extends { groupName?: strin
   mods: T[]
 ): T[] {
   return [...mods].sort((a, b) => {
+    const sa = dealPizzaSlotRank(a.groupName);
+    const sb = dealPizzaSlotRank(b.groupName);
+    if (sa !== sb) return sa - sb;
     const ra = halfAndHalfModifierDisplayRank(a.groupName ?? "");
     const rb = halfAndHalfModifierDisplayRank(b.groupName ?? "");
     if (ra !== rb) return ra - rb;
@@ -682,15 +727,20 @@ export function orderModifiersForDisplay<T extends { name?: string; groupName?: 
   itemName: string | undefined,
   mods: T[]
 ): T[] {
-  if (!itemName || !isHalfAndHalfWizardItem(itemName)) return mods;
+  if (!itemName) return mods;
+  if (!isHalfAndHalfWizardItem(itemName) && !isDealPizzaTicketItem(itemName)) return mods;
   return sortHalfAndHalfModifiersForDisplay(mods);
 }
 
 export function halfAndHalfSaucesMirrored<T extends { name?: string; groupName?: string }>(mods: T[]): boolean {
-  const left = mods.find((m) => normRole(m.groupName ?? "") === "pizza sauce");
-  const right = mods.find((m) => normRole(m.groupName ?? "") === "pizza sauce 2");
+  const left = mods.find((m) => isSauceLeftTicketGroup(m.groupName ?? ""));
+  const right = mods.find((m) => isSauceRightTicketGroup(m.groupName ?? ""));
   if (!left?.name?.trim() || !right?.name?.trim()) return false;
   return left.name.trim().toLowerCase() === right.name.trim().toLowerCase();
+}
+
+function dropMirroredRightSauce<T extends { groupName?: string }>(mods: T[]): T[] {
+  return mods.filter((m) => !isSauceRightTicketGroup(m.groupName ?? ""));
 }
 
 /** Sorted (L before R) modifiers for ticket/receipt/KDS; drops duplicate right sauce when mirrored. */
@@ -698,12 +748,36 @@ export function prepareHalfAndHalfLineModifiers<T extends { name?: string; group
   itemName: string | undefined,
   mods: T[]
 ): { mods: T[]; mirroredSauces: boolean } {
-  if (!itemName || !isHalfAndHalfWizardItem(itemName)) return { mods, mirroredSauces: false };
+  if (!itemName) return { mods, mirroredSauces: false };
+  const isHh = isHalfAndHalfWizardItem(itemName);
+  const isDeal = isDealPizzaTicketItem(itemName);
+  if (!isHh && !isDeal) return { mods, mirroredSauces: false };
+
+  // BOGO: mirror and order each pizza on its own, First whole then Second whole.
+  if (isDeal && mods.some((m) => isBogoSlotTicketGroupName(m.groupName))) {
+    const bySlot = new Map<number, T[]>();
+    for (const mod of mods) {
+      const slot = dealPizzaSlotRank(mod.groupName);
+      const list = bySlot.get(slot) ?? [];
+      list.push(mod);
+      bySlot.set(slot, list);
+    }
+    let mirroredSauces = false;
+    const ordered: T[] = [];
+    for (const slot of [...bySlot.keys()].sort((a, b) => a - b)) {
+      const slotMods = bySlot.get(slot) ?? [];
+      const mirrored = halfAndHalfSaucesMirrored(slotMods);
+      mirroredSauces = mirroredSauces || mirrored;
+      let next = sortHalfAndHalfModifiersForDisplay(slotMods);
+      if (mirrored) next = dropMirroredRightSauce(next);
+      ordered.push(...next);
+    }
+    return { mods: ordered, mirroredSauces };
+  }
+
   const mirroredSauces = halfAndHalfSaucesMirrored(mods);
   let ordered = sortHalfAndHalfModifiersForDisplay(mods);
-  if (mirroredSauces) {
-    ordered = ordered.filter((m) => normRole(m.groupName ?? "") !== "pizza sauce 2");
-  }
+  if (mirroredSauces) ordered = dropMirroredRightSauce(ordered);
   return { mods: ordered, mirroredSauces };
 }
 

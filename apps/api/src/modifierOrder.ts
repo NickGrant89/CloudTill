@@ -1,5 +1,6 @@
 import {
   isDealPizzaItem,
+  prepareHalfAndHalfLineModifiers,
   preserveHalfAndHalfTicketGroupName,
   priceModifierPicks,
   type ModifierGroupPricing,
@@ -27,31 +28,6 @@ export async function orderStoredModifiers(
       })
     : [];
   const byId = new Map(rows.map((row) => [row.id, row]));
-
-  const ordered = mods
-    .map((mod, index) => ({ mod, index }))
-    .sort((a, b) => {
-      const left = byId.get(a.mod.modifierId || a.mod.id || "");
-      const right = byId.get(b.mod.modifierId || b.mod.id || "");
-      const group = (left?.group.sortOrder ?? 1_000_000) - (right?.group.sortOrder ?? 1_000_000);
-      if (group) return group;
-      const groupId = (left?.group.id ?? "\uffff").localeCompare(right?.group.id ?? "\uffff");
-      if (groupId) return groupId;
-      const option = (left?.sortOrder ?? 1_000_000) - (right?.sortOrder ?? 1_000_000);
-      if (option) return option;
-      return a.index - b.index;
-    })
-    .map(({ mod }) => {
-      const row = byId.get(mod.modifierId || mod.id || "");
-      const groupName = preserveHalfAndHalfTicketGroupName(mod.groupName, row?.group.name);
-      const rawName = (row?.name?.trim() ? row.name : mod.name) || mod.name;
-      return {
-        ...(row ? { modifierId: row.id } : mod.modifierId ? { modifierId: mod.modifierId } : {}),
-        name: rawName,
-        groupId: row?.group.id,
-        groupName,
-      };
-    });
 
   let itemName = "";
   let groups: ModifierGroupPricing[] = [];
@@ -87,14 +63,47 @@ export async function orderStoredModifiers(
     }
   }
 
+  // Buy one get one / collection: keep wizard First→Second (or single pizza) order, then
+  // apply kitchen ticket rank. Catalog group.sortOrder would interleave the two pizzas.
+  const preserveIncomingOrder = Boolean(itemName && isDealPizzaItem(itemName));
+
+  const resolved = mods
+    .map((mod, index) => ({ mod, index }))
+    .sort((a, b) => {
+      if (preserveIncomingOrder) return a.index - b.index;
+      const left = byId.get(a.mod.modifierId || a.mod.id || "");
+      const right = byId.get(b.mod.modifierId || b.mod.id || "");
+      const group = (left?.group.sortOrder ?? 1_000_000) - (right?.group.sortOrder ?? 1_000_000);
+      if (group) return group;
+      const groupId = (left?.group.id ?? "\uffff").localeCompare(right?.group.id ?? "\uffff");
+      if (groupId) return groupId;
+      const option = (left?.sortOrder ?? 1_000_000) - (right?.sortOrder ?? 1_000_000);
+      if (option) return option;
+      return a.index - b.index;
+    })
+    .map(({ mod }) => {
+      const row = byId.get(mod.modifierId || mod.id || "");
+      const groupName = preserveHalfAndHalfTicketGroupName(mod.groupName, row?.group.name);
+      const rawName = (row?.name?.trim() ? row.name : mod.name) || mod.name;
+      return {
+        ...(row ? { modifierId: row.id } : mod.modifierId ? { modifierId: mod.modifierId } : {}),
+        name: rawName,
+        groupId: row?.group.id,
+        groupName,
+        priceCents: mod.priceCents ?? row?.priceCents ?? 0,
+      };
+    });
+
   // Buy one get one / collection deals store First/Second (or single) pizza labels from the
   // wizard. Do not re-map those onto the deal item's own Base/Sauce groups.
   if (groups.length && itemName && !isDealPizzaItem(itemName)) {
-    return priceModifierPicks(itemName, groups, ordered);
+    return priceModifierPicks(itemName, groups, resolved);
   }
 
-  return ordered.map((pick, index) => ({
-    ...pick,
-    priceCents: mods[index]?.priceCents ?? byId.get(pick.modifierId ?? "")?.priceCents ?? 0,
-  }));
+  if (preserveIncomingOrder) {
+    const { mods: ordered } = prepareHalfAndHalfLineModifiers(itemName, resolved);
+    return ordered;
+  }
+
+  return resolved;
 }
