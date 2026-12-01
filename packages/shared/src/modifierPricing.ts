@@ -84,7 +84,12 @@ export function priceModifierPicks(
     const ticketName = pick.groupName?.trim();
     const sideTaggedRemove = Boolean(ticketName && halfAndHalfRemoveTicketSideFromGroupName(ticketName));
     const sideTaggedExtras = Boolean(ticketName && halfAndHalfExtrasTicketSideFromGroupName(ticketName));
-    const keepTicketGroupName = sideTaggedRemove || sideTaggedExtras;
+    const keepTicketGroupName =
+      sideTaggedRemove ||
+      sideTaggedExtras ||
+      /^(first|second)\s*·/i.test(ticketName || "") ||
+      /\((LEFT|RIGHT) half\)\s*$/i.test(ticketName || "") ||
+      /^(Sauce|Base|Left half|Right half)\b/i.test(ticketName || "");
     const group =
       (pick.groupId && !keepTicketGroupName ? groupById.get(pick.groupId) : undefined) ??
       (!keepTicketGroupName && ticketName

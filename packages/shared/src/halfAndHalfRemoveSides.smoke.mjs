@@ -84,5 +84,15 @@ if (catalogFallback !== "Remove Toppings") {
   console.error("FAIL: catalog name used when no ticket side tag", catalogFallback);
   process.exit(1);
 }
+const bogoKept = preserveHalfAndHalfTicketGroupName("First · Base", "Pizza Base");
+if (bogoKept !== "First · Base") {
+  console.error("FAIL: persist must keep buy-one-get-one First/Second labels", bogoKept);
+  process.exit(1);
+}
+const bogoSecond = preserveHalfAndHalfTicketGroupName("Second · Sauce (LEFT half)", "Pizza Sauce");
+if (bogoSecond !== "Second · Sauce (LEFT half)") {
+  console.error("FAIL: persist must keep Second pizza sauce label", bogoSecond);
+  process.exit(1);
+}
 
 console.log("ok half-and-half remove sides");

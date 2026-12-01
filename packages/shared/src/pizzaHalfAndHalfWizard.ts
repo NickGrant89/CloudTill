@@ -88,19 +88,29 @@ export function halfAndHalfRemoveTicketGroupName(catalogGroupName: string, side:
   return `${stripped} (${side === "left" ? "LEFT" : "RIGHT"} half)`;
 }
 
-/** Keep till-encoded half side on remove/extras when persisting over catalog group names. */
+/** True when the till already wrote a buy-one-get-one First/Second pizza label. */
+export function isBogoSlotTicketGroupName(groupName: string | undefined): boolean {
+  return /^(first|second)\s*·/i.test((groupName ?? "").trim());
+}
+
+/** Keep till-encoded labels (BOGO First/Second, half sides) when persisting over catalog names. */
 export function preserveHalfAndHalfTicketGroupName(
   incoming: string | undefined,
   catalogName: string | undefined
 ): string {
   const ticket = incoming?.trim() || "";
+  const catalog = catalogName?.trim() || "";
+  if (!ticket) return catalog;
+  if (isBogoSlotTicketGroupName(ticket)) return ticket;
   if (
-    ticket &&
-    (halfAndHalfRemoveTicketSideFromGroupName(ticket) || halfAndHalfExtrasTicketSideFromGroupName(ticket))
+    halfAndHalfRemoveTicketSideFromGroupName(ticket) ||
+    halfAndHalfExtrasTicketSideFromGroupName(ticket) ||
+    /\((LEFT|RIGHT) half\)\s*$/i.test(ticket) ||
+    /^(Sauce|Base|Left half|Right half)\b/i.test(ticket)
   ) {
     return ticket;
   }
-  return catalogName?.trim() || ticket || "";
+  return catalog || ticket;
 }
 
 export const HALF_AND_HALF_EXTRAS_TICKET_LABEL = "Half & Half Extras";
