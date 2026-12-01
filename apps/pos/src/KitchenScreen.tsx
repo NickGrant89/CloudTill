@@ -573,6 +573,7 @@ export function KitchenScreen({
                     {o.lines.map((l) => {
                       const raw = parseMods(l.modifiersJson);
                       const { mods, mirroredSauces } = prepareHalfAndHalfLineModifiers(l.name, raw);
+                      const useHalfLayout = isHalfAndHalfWizardItem(l.name);
                       return (
                         <li key={l.id}>
                           <button
@@ -586,7 +587,7 @@ export function KitchenScreen({
                               {l.name}
                               {mods.length > 0 && (
                                 <span className="kds-mods">
-                                  {(isHalfAndHalfWizardItem(l.name)
+                                  {(useHalfLayout
                                     ? groupHalfAndHalfModifierLines(l.name, mods, { mirroredSauces })
                                     : groupModifierLines(mods).map((b) => ({
                                         groupName: b.groupName,

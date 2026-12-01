@@ -1,4 +1,9 @@
-import { preserveHalfAndHalfTicketGroupName, priceModifierPicks, type ModifierGroupPricing } from "@cloudtill/shared";
+import {
+  isDealPizzaItem,
+  preserveHalfAndHalfTicketGroupName,
+  priceModifierPicks,
+  type ModifierGroupPricing,
+} from "@cloudtill/shared";
 import { prisma } from "./db.js";
 
 export type IncomingModifier = {
@@ -82,12 +87,14 @@ export async function orderStoredModifiers(
     }
   }
 
-  if (groups.length && itemName) {
+  // Buy one get one / collection deals store First/Second (or single) pizza labels from the
+  // wizard. Do not re-map those onto the deal item's own Base/Sauce groups.
+  if (groups.length && itemName && !isDealPizzaItem(itemName)) {
     return priceModifierPicks(itemName, groups, ordered);
   }
 
-  return ordered.map((pick) => ({
+  return ordered.map((pick, index) => ({
     ...pick,
-    priceCents: byId.get(pick.modifierId ?? "")?.priceCents ?? 0,
+    priceCents: mods[index]?.priceCents ?? byId.get(pick.modifierId ?? "")?.priceCents ?? 0,
   }));
 }
