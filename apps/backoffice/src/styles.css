@@ -830,8 +830,20 @@ tr:last-child td {
   max-height: min(70vh, 720px);
 }
 
-.customers-table tbody tr.is-selected td {
+.customers-table tbody tr.is-selected td,
+.sales-history-table tbody tr.is-selected td {
   background: var(--accent-soft);
+}
+
+.sales-history-meta {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.sales-history-detail {
+  scroll-margin-top: 72px;
 }
 
 .customer-name {

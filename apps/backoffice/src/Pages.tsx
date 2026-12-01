@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, getToken, money, setToken } from "./api";
 import {
   DEFAULT_TEXT_PAY_MESSAGE,
@@ -2891,6 +2891,7 @@ function SalesPage() {
   >([]);
   const [q, setQ] = useState("");
   const [selected, setSelected] = useState<(typeof sales)[0] | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
 
   async function load() {
     setSales(await api(`/sales${q ? `?q=${encodeURIComponent(q)}` : ""}`));
@@ -2899,6 +2900,13 @@ function SalesPage() {
   useEffect(() => {
     void load();
   }, []);
+
+  function openSale(s: (typeof sales)[0]) {
+    setSelected(s);
+    requestAnimationFrame(() => {
+      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
 
   async function voidSale(id: string) {
     await api(`/sales/${id}/void`, { method: "POST" });
@@ -2926,9 +2934,9 @@ function SalesPage() {
           Search
         </button>
       </div>
-      <div className="grid-2">
-        <div className="table-wrap">
-          <table>
+      <div className="grid-2 sales-history-grid">
+        <div className="table-wrap stack-cards sales-history-table-wrap">
+          <table className="sales-history-table stack-on-phone">
             <thead>
               <tr>
                 <th>Receipt</th>
@@ -2939,15 +2947,19 @@ function SalesPage() {
             </thead>
             <tbody>
               {sales.map((s) => (
-                <tr key={s.id}>
-                  <td>
-                    <button type="button" className="secondary" onClick={() => setSelected(s)}>
-                      {s.receiptNumber}
-                    </button>
+                <tr
+                  key={s.id}
+                  className={selected?.id === s.id ? "is-selected" : undefined}
+                  style={{ cursor: "pointer" }}
+                  onClick={() => openSale(s)}
+                >
+                  <td className="stack-title" data-label="Receipt">
+                    <strong>{s.receiptNumber}</strong>
+                    {s.customerName ? <div className="sales-history-meta">{s.customerName}</div> : null}
                   </td>
-                  <td>{s.employeeName}</td>
-                  <td>{money(s.totalCents)}</td>
-                  <td>
+                  <td data-label="Employee">{s.employeeName}</td>
+                  <td data-label="Total">{money(s.totalCents)}</td>
+                  <td data-label="Status">
                     <span className={`badge ${s.status !== "completed" ? "warn" : ""}`}>{s.status}</span>
                   </td>
                 </tr>
@@ -2955,7 +2967,7 @@ function SalesPage() {
             </tbody>
           </table>
         </div>
-        <div className="panel-box">
+        <div className="panel-box sales-history-detail" ref={detailRef}>
           <h3>{selected ? selected.receiptNumber : "Select a sale"}</h3>
           {selected && (
             <>
