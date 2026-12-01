@@ -2,6 +2,8 @@ import express from "express";
 import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { ensureOrderingMediaDir } from "./orderingMediaPath.js";
+import { restoreOrderingMediaFromDatabase } from "./orderingMediaPersist.js";
 import { authRouter } from "./routes/auth.js";
 import { catalogRouter } from "./routes/catalog.js";
 import { posRouter } from "./routes/pos.js";
@@ -65,14 +67,21 @@ app.use((req, res, next) => {
 app.use(orderingHostMiddleware());
 
 app.use(express.json({ limit: "2mb" }));
-app.use(
-  "/api/public/ordering-media",
-  express.static(path.resolve(__dirname, "../data/ordering-media"), {
-    maxAge: "1h",
-    fallthrough: false,
-    index: false,
-  })
-);
+/** Logo/banner files; missing files must 404 quietly (not 500 ENOENT). Persist via ORDERING_MEDIA_DIR volume. */
+const orderingMediaReady = ensureOrderingMediaDir().then((dir) => ({
+  dir,
+  serve: express.static(dir, { maxAge: "1h", fallthrough: true, index: false }),
+}));
+app.use("/api/public/ordering-media", async (req, res, next) => {
+  try {
+    const { serve } = await orderingMediaReady;
+    serve(req, res, () => {
+      res.status(404).type("text/plain").send("Not found");
+    });
+  } catch (err) {
+    next(err);
+  }
+});
 app.use(express.static(path.join(__dirname, "../public")));
 
 app.get("/api/health", async (_req, res) => {
@@ -89,7 +98,7 @@ app.get("/api/health", async (_req, res) => {
     product: process.env.PRODUCT_NAME || "PurePOS",
     legalName: process.env.PRODUCT_LEGAL || "PurePOS UK",
     domain: process.env.PRODUCT_DOMAIN || "purepos.co.uk",
-    version: "0.10.151",
+    version: "0.10.153",
     database,
     storeCount,
     time: new Date().toISOString(),
@@ -223,6 +232,7 @@ backfillCompanyKeys()
       await syncModifierGroupSortOrders(store.id);
     }
   })
+  .then(() => restoreOrderingMediaFromDatabase())
   .catch((err) => console.error("startup backfill failed", err));
 
 app.listen(PORT, HOST, () => {

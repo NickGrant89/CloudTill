@@ -23,8 +23,8 @@ export const HALF_AND_HALF_WIZARD_STEPS: { id: HalfAndHalfWizardStepId; title: s
   { id: "size", title: "Size", subtitle: "9″, 12″ or 16″" },
   { id: "base", title: "Base", subtitle: "Pizza base" },
   { id: "sauce", title: "Sauce", subtitle: "Both halves or each side" },
-  { id: "halves", title: "Halves", subtitle: "Right and left" },
-  { id: "options", title: "Options", subtitle: "Remove toppings and extras" },
+  { id: "halves", title: "Halves", subtitle: "Left then right" },
+  { id: "options", title: "Options", subtitle: "Extras then remove" },
 ];
 
 function normRole(name: string): string {
