@@ -52,4 +52,4 @@ EXPOSE 8080
 # --accept-data-loss: a non-interactive push stops on Prisma's warning when a new
 # unique column is added, even when every existing row is null. No rows are deleted.
 # ORDERING_MEDIA_DIR should point at a Railway volume so logo/banner uploads survive redeploys.
-CMD ["sh", "-c", "mkdir -p \"${ORDERING_MEDIA_DIR:-./data/ordering-media}\" && (test -d ./fixtures/ordering-media && cp -n ./fixtures/ordering-media/* \"${ORDERING_MEDIA_DIR:-./data/ordering-media}\"/ || true) && pnpm exec prisma db push --accept-data-loss && (pnpm exec tsx prisma/seed.ts || echo 'seed failed — continuing') && pnpm exec tsx src/index.ts"]
+CMD ["sh", "-c", "MEDIA_DIR=\"${ORDERING_MEDIA_DIR:-/data/ordering-media}\"; mkdir -p \"$MEDIA_DIR\"; (test -d ./fixtures/ordering-media && cp -n ./fixtures/ordering-media/* \"$MEDIA_DIR\"/ || true); pnpm exec prisma db push --accept-data-loss && (pnpm exec tsx prisma/seed.ts || echo 'seed failed — continuing') && pnpm exec tsx src/index.ts"]

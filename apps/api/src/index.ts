@@ -3,6 +3,7 @@ import cors from "cors";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { ensureOrderingMediaDir } from "./orderingMediaPath.js";
+import { restoreOrderingMediaFromDatabase } from "./orderingMediaPersist.js";
 import { authRouter } from "./routes/auth.js";
 import { catalogRouter } from "./routes/catalog.js";
 import { posRouter } from "./routes/pos.js";
@@ -97,7 +98,7 @@ app.get("/api/health", async (_req, res) => {
     product: process.env.PRODUCT_NAME || "PurePOS",
     legalName: process.env.PRODUCT_LEGAL || "PurePOS UK",
     domain: process.env.PRODUCT_DOMAIN || "purepos.co.uk",
-    version: "0.10.152",
+    version: "0.10.153",
     database,
     storeCount,
     time: new Date().toISOString(),
@@ -231,6 +232,7 @@ backfillCompanyKeys()
       await syncModifierGroupSortOrders(store.id);
     }
   })
+  .then(() => restoreOrderingMediaFromDatabase())
   .catch((err) => console.error("startup backfill failed", err));
 
 app.listen(PORT, HOST, () => {

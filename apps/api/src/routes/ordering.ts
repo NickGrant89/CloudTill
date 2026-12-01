@@ -12,6 +12,7 @@ import { attributionEmployee } from "../company.js";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
+import { persistOrderingMediaBlob } from "../orderingMediaPersist.js";
 import { ensureOrderingMediaDir } from "../orderingMediaPath.js";
 import {
   deliveryFeeFor,
@@ -771,6 +772,8 @@ async function saveOrderingImage(storeId: string, kind: "logo" | "banner", dataU
   const mediaDir = await ensureOrderingMediaDir();
   const filename = `${storeId}-${kind}.${ext}`;
   await writeFile(path.join(mediaDir, filename), bytes);
+  // Postgres copy survives Railway container redeploys that wipe ephemeral disk.
+  await persistOrderingMediaBlob(storeId, kind, filename, bytes);
   return `/api/public/ordering-media/${filename}?v=${Date.now()}`;
 }
 
