@@ -1504,11 +1504,20 @@ function CustomersPage() {
     visitCount: number;
   };
   const [customers, setCustomers] = useState<Cust[]>([]);
+  const [q, setQ] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [detail, setDetail] = useState<{
     name: string;
+    email: string | null;
+    phone: string | null;
+    note?: string | null;
+    loyaltyPoints: number;
+    storeCreditCents: number;
+    totalSpentCents: number;
+    visitCount: number;
     sales: { receiptNumber: string; totalCents: number; createdAt: string; status: string }[];
   } | null>(null);
+  const [showAdd, setShowAdd] = useState(false);
   const [form, setForm] = useState({ name: "", email: "", phone: "", storeCreditCents: "0" });
   const [editing, setEditing] = useState<Cust | null>(null);
   const [editForm, setEditForm] = useState({
@@ -1520,9 +1529,11 @@ function CustomersPage() {
     storeCreditCents: "0",
   });
   const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  async function load() {
-    setCustomers(await api("/customers"));
+  async function load(search = q) {
+    const path = search.trim() ? `/customers?q=${encodeURIComponent(search.trim())}` : "/customers";
+    setCustomers(await api(path));
   }
 
   useEffect(() => {
@@ -1530,13 +1541,37 @@ function CustomersPage() {
   }, []);
 
   useEffect(() => {
-    if (!selected) return;
-    void api<typeof detail>(`/customers/${selected}`).then(setDetail);
+    const t = window.setTimeout(() => {
+      void load(q);
+    }, 220);
+    return () => window.clearTimeout(t);
+  }, [q]);
+
+  useEffect(() => {
+    if (!selected) {
+      setDetail(null);
+      return;
+    }
+    void api<NonNullable<typeof detail>>(`/customers/${selected}`).then(setDetail);
   }, [selected]);
+
+  const totals = useMemo(() => {
+    return customers.reduce(
+      (acc, c) => {
+        acc.credit += c.storeCreditCents;
+        acc.spent += c.totalSpentCents;
+        acc.points += c.loyaltyPoints;
+        acc.visits += c.visitCount;
+        return acc;
+      },
+      { credit: 0, spent: 0, points: 0, visits: 0 }
+    );
+  }, [customers]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
     setMsg("");
+    setBusy(true);
     try {
       await api("/customers", {
         method: "POST",
@@ -1548,10 +1583,13 @@ function CustomersPage() {
         }),
       });
       setForm({ name: "", email: "", phone: "", storeCreditCents: "0" });
+      setShowAdd(false);
       setMsg("Customer added.");
       await load();
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Could not add customer");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -1588,7 +1626,7 @@ function CustomersPage() {
       setEditing(null);
       setMsg("Customer updated.");
       await load();
-      void api<typeof detail>(`/customers/${editing.id}`).then(setDetail);
+      void api<NonNullable<typeof detail>>(`/customers/${editing.id}`).then(setDetail);
     } catch (err) {
       setMsg(err instanceof Error ? err.message : "Could not update customer");
     }
@@ -1612,94 +1650,207 @@ function CustomersPage() {
   }
 
   return (
-    <div>
+    <div className="customers-page">
       <div className="page-head">
         <div>
           <h2>Customers</h2>
-          <p>Add, edit, or remove · loyalty and store credit</p>
+          <p>Search, loyalty, store credit, and visit history</p>
+        </div>
+        <div className="toolbar">
+          <button type="button" onClick={() => setShowAdd((v) => !v)}>
+            {showAdd ? "Close" : "Add customer"}
+          </button>
         </div>
       </div>
-      {msg && <p className="panel-box" style={{ marginBottom: 12 }}>{msg}</p>}
-      <form className="panel-box" onSubmit={(e) => void create(e)}>
-        <h3>Add customer</h3>
-        <div className="grid-2">
-          <div className="field">
-            <label>Name</label>
-            <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
-          </div>
-          <div className="field">
-            <label>Email</label>
-            <input value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
-          </div>
-          <div className="field">
-            <label>Phone</label>
-            <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
-          </div>
-          <div className="field">
-            <label>Store credit (£)</label>
-            <input value={form.storeCreditCents} onChange={(e) => setForm({ ...form, storeCreditCents: e.target.value })} />
-          </div>
-        </div>
-        <button type="submit">Add</button>
-      </form>
 
-      <div className="grid-2">
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th>
-                <th>Points</th>
-                <th>Credit</th>
-                <th>Spent</th>
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {customers.map((c) => (
-                <tr key={c.id} style={{ cursor: "pointer" }} onClick={() => setSelected(c.id)}>
-                  <td>{c.name}</td>
-                  <td>{c.loyaltyPoints}</td>
-                  <td>{money(c.storeCreditCents)}</td>
-                  <td>{money(c.totalSpentCents)}</td>
-                  <td style={{ whiteSpace: "nowrap" }} onClick={(ev) => ev.stopPropagation()}>
-                    <button type="button" className="secondary" onClick={() => openEdit(c)}>
-                      Edit
-                    </button>{" "}
-                    <button type="button" className="secondary" onClick={() => void removeCustomer(c)}>
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+      {msg && <p className="panel-box customers-msg">{msg}</p>}
+
+      <div className="cards customers-stats">
+        <div className="stat">
+          <div className="label">Customers</div>
+          <div className="value">{customers.length}</div>
         </div>
-        <div className="panel-box">
-          <h3>{detail?.name ?? "Select a customer"}</h3>
-          {detail?.sales?.length ? (
-            <table>
+        <div className="stat">
+          <div className="label">Total spent</div>
+          <div className="value">{money(totals.spent)}</div>
+        </div>
+        <div className="stat">
+          <div className="label">Store credit</div>
+          <div className="value">{money(totals.credit)}</div>
+        </div>
+        <div className="stat">
+          <div className="label">Loyalty points</div>
+          <div className="value">{totals.points}</div>
+        </div>
+      </div>
+
+      {showAdd && (
+        <form className="panel-box customers-add" onSubmit={(e) => void create(e)}>
+          <h3>Add customer</h3>
+          <div className="grid-2">
+            <div className="field">
+              <label>Name</label>
+              <input required value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} />
+            </div>
+            <div className="field">
+              <label>Email</label>
+              <input type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
+            </div>
+            <div className="field">
+              <label>Phone</label>
+              <input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            </div>
+            <div className="field">
+              <label>Store credit (£)</label>
+              <input
+                inputMode="decimal"
+                value={form.storeCreditCents}
+                onChange={(e) => setForm({ ...form, storeCreditCents: e.target.value })}
+              />
+            </div>
+          </div>
+          <button type="submit" disabled={busy}>
+            {busy ? "Saving…" : "Add customer"}
+          </button>
+        </form>
+      )}
+
+      <div className="customers-layout">
+        <div className="customers-list-panel">
+          <div className="toolbar customers-search">
+            <input
+              placeholder="Search name, email, or phone"
+              value={q}
+              onChange={(e) => setQ(e.target.value)}
+              aria-label="Search customers"
+            />
+          </div>
+          <div className="table-wrap stack-cards customers-table-wrap">
+            <table className="customers-table stack-on-phone">
               <thead>
                 <tr>
-                  <th>Receipt</th>
-                  <th>Total</th>
-                  <th>Status</th>
+                  <th>Customer</th>
+                  <th>Visits</th>
+                  <th>Points</th>
+                  <th>Credit</th>
+                  <th>Spent</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
-                {detail.sales.map((s) => (
-                  <tr key={s.receiptNumber}>
-                    <td>{s.receiptNumber}</td>
-                    <td>{money(s.totalCents)}</td>
-                    <td>{s.status}</td>
+                {customers.length === 0 ? (
+                  <tr className="stack-empty">
+                    <td colSpan={6}>No customers match that search.</td>
                   </tr>
-                ))}
+                ) : (
+                  customers.map((c) => (
+                    <tr
+                      key={c.id}
+                      className={selected === c.id ? "is-selected" : undefined}
+                      style={{ cursor: "pointer" }}
+                      onClick={() => setSelected(c.id)}
+                    >
+                      <td className="stack-title">
+                        <div className="customer-name">{c.name}</div>
+                        <div className="customer-meta">
+                          {[c.phone, c.email].filter(Boolean).join(" · ") || "No contact details"}
+                        </div>
+                      </td>
+                      <td data-label="Visits">{c.visitCount}</td>
+                      <td data-label="Points">{c.loyaltyPoints}</td>
+                      <td data-label="Credit">{money(c.storeCreditCents)}</td>
+                      <td data-label="Spent">{money(c.totalSpentCents)}</td>
+                      <td data-label="" className="stack-actions" onClick={(ev) => ev.stopPropagation()}>
+                        <button type="button" className="secondary" onClick={() => openEdit(c)}>
+                          Edit
+                        </button>
+                        <button type="button" className="secondary" onClick={() => void removeCustomer(c)}>
+                          Delete
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
               </tbody>
             </table>
-          ) : (
-            <p style={{ color: "var(--muted)" }}>No sales yet.</p>
-          )}
+          </div>
         </div>
+
+        <aside className="panel-box customers-detail">
+          {detail ? (
+            <>
+              <div className="customers-detail-head">
+                <div>
+                  <h3>{detail.name}</h3>
+                  <p className="customer-meta">
+                    {[detail.phone, detail.email].filter(Boolean).join(" · ") || "No contact details"}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="secondary"
+                  onClick={() => {
+                    const c = customers.find((row) => row.id === selected);
+                    if (c) openEdit(c);
+                  }}
+                >
+                  Edit
+                </button>
+              </div>
+              <div className="customers-detail-stats">
+                <div>
+                  <span className="label">Visits</span>
+                  <strong>{detail.visitCount}</strong>
+                </div>
+                <div>
+                  <span className="label">Points</span>
+                  <strong>{detail.loyaltyPoints}</strong>
+                </div>
+                <div>
+                  <span className="label">Credit</span>
+                  <strong>{money(detail.storeCreditCents)}</strong>
+                </div>
+                <div>
+                  <span className="label">Spent</span>
+                  <strong>{money(detail.totalSpentCents)}</strong>
+                </div>
+              </div>
+              {detail.note ? <p className="customers-note">{detail.note}</p> : null}
+              <h4 className="customers-history-title">Recent sales</h4>
+              {detail.sales?.length ? (
+                <div className="table-wrap stack-cards">
+                  <table className="stack-on-phone">
+                    <thead>
+                      <tr>
+                        <th>Receipt</th>
+                        <th>When</th>
+                        <th>Total</th>
+                        <th>Status</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {detail.sales.map((s) => (
+                        <tr key={s.receiptNumber}>
+                          <td className="stack-title">{s.receiptNumber}</td>
+                          <td data-label="When">{new Date(s.createdAt).toLocaleString("en-GB")}</td>
+                          <td data-label="Total">{money(s.totalCents)}</td>
+                          <td data-label="Status">{s.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : (
+                <p className="reports-empty">No sales yet.</p>
+              )}
+            </>
+          ) : (
+            <div className="customers-detail-empty">
+              <h3>Select a customer</h3>
+              <p>Pick someone from the list to see loyalty, credit, and recent receipts.</p>
+            </div>
+          )}
+        </aside>
       </div>
 
       <BoEditSheet
@@ -2793,6 +2944,50 @@ function SalesPage() {
   );
 }
 
+function toDateInputValue(d: Date) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function reportsRange(preset: "today" | "7d" | "30d" | "custom", from: string, to: string) {
+  const end = new Date();
+  end.setHours(23, 59, 59, 999);
+  if (preset === "today") {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    return { from: start, to: end };
+  }
+  if (preset === "7d") {
+    const start = new Date(Date.now() - 6 * 86400000);
+    start.setHours(0, 0, 0, 0);
+    return { from: start, to: end };
+  }
+  if (preset === "30d") {
+    const start = new Date(Date.now() - 29 * 86400000);
+    start.setHours(0, 0, 0, 0);
+    return { from: start, to: end };
+  }
+  const start = from ? new Date(from) : new Date(Date.now() - 6 * 86400000);
+  start.setHours(0, 0, 0, 0);
+  const customEnd = to ? new Date(to) : new Date();
+  customEnd.setHours(23, 59, 59, 999);
+  return { from: start, to: customEnd };
+}
+
+function downloadCsv(filename: string, headers: string[], rows: string[][]) {
+  const esc = (v: string) => `"${String(v).replace(/"/g, '""')}"`;
+  const body = [headers, ...rows].map((row) => row.map(esc).join(",")).join("\n");
+  const blob = new Blob([body], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
 function ReportsPage() {
   const [summary, setSummary] = useState<Record<string, number | string> | null>(null);
   const [byItem, setByItem] = useState<{ name: string; qty: number; salesCents: number }[]>([]);
@@ -2801,6 +2996,10 @@ function ReportsPage() {
   const [payments, setPayments] = useState<{ name: string; count: number; amountCents: number }[]>([]);
   const [taxes, setTaxes] = useState<{ totalTaxCents: number; taxableSalesCents: number } | null>(null);
   const [advancedBlocked, setAdvancedBlocked] = useState("");
+  const [preset, setPreset] = useState<"today" | "7d" | "30d" | "custom">("7d");
+  const [fromDate, setFromDate] = useState(() => toDateInputValue(new Date(Date.now() - 6 * 86400000)));
+  const [toDate, setToDate] = useState(() => toDateInputValue(new Date()));
+  const [loading, setLoading] = useState(false);
 
   async function loadAdvanced<T>(path: string): Promise<T | null> {
     try {
@@ -2814,34 +3013,91 @@ function ReportsPage() {
     }
   }
 
-  useEffect(() => {
-    void (async () => {
-      setAdvancedBlocked("");
-      const s = await api<Record<string, number | string>>("/reports/summary").catch(() => null);
+  async function loadReports() {
+    setLoading(true);
+    setAdvancedBlocked("");
+    const range = reportsRange(preset, fromDate, toDate);
+    const qs = `from=${encodeURIComponent(range.from.toISOString())}&to=${encodeURIComponent(range.to.toISOString())}`;
+    try {
+      const s = await api<Record<string, number | string>>(`/reports/summary?${qs}`).catch(() => null);
       if (s) setSummary(s);
       const [i, c, e, p, t] = await Promise.all([
-        loadAdvanced<typeof byItem>("/reports/by-item"),
-        loadAdvanced<typeof byCat>("/reports/by-category"),
-        loadAdvanced<typeof byEmp>("/reports/by-employee"),
-        loadAdvanced<typeof payments>("/reports/payments"),
-        loadAdvanced<NonNullable<typeof taxes>>("/reports/taxes"),
+        loadAdvanced<typeof byItem>(`/reports/by-item?${qs}`),
+        loadAdvanced<typeof byCat>(`/reports/by-category?${qs}`),
+        loadAdvanced<typeof byEmp>(`/reports/by-employee?${qs}`),
+        loadAdvanced<typeof payments>(`/reports/payments?${qs}`),
+        loadAdvanced<NonNullable<typeof taxes>>(`/reports/taxes?${qs}`),
       ]);
       if (i) setByItem(i);
       if (c) setByCat(c);
       if (e) setByEmp(e);
       if (p) setPayments(p);
       if (t) setTaxes(t);
-    })();
-  }, []);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    void loadReports();
+  }, [preset, fromDate, toDate]);
+
+  const periodLabel = useMemo(() => {
+    const range = reportsRange(preset, fromDate, toDate);
+    return `${range.from.toLocaleDateString("en-GB")} – ${range.to.toLocaleDateString("en-GB")}`;
+  }, [preset, fromDate, toDate]);
+
+  const itemRows = byItem.map((r) => [r.name, String(r.qty), money(r.salesCents)]);
+  const catRows = byCat.map((r) => [r.name, String(r.qty), money(r.salesCents)]);
+  const empRows = byEmp.map((r) => [r.name, String(r.receipts), money(r.salesCents)]);
+  const payRows = payments.map((r) => [r.name, String(r.count), money(r.amountCents)]);
 
   return (
     <div className="reports-page">
       <div className="page-head">
         <div>
           <h2>Reports</h2>
-          <p>Sales, by item / category / employee, payments, taxes</p>
+          <p>Sales, payments, tax, and staff for {periodLabel}</p>
         </div>
       </div>
+
+      <div className="panel-box reports-toolbar">
+        <div className="reports-presets" role="group" aria-label="Report period">
+          {(
+            [
+              ["today", "Today"],
+              ["7d", "Last 7 days"],
+              ["30d", "Last 30 days"],
+              ["custom", "Custom"],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={preset === id ? undefined : "secondary"}
+              onClick={() => setPreset(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        {preset === "custom" && (
+          <div className="toolbar reports-custom-dates">
+            <label className="field" style={{ margin: 0 }}>
+              <span className="items-group-filter-label">From</span>
+              <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} />
+            </label>
+            <label className="field" style={{ margin: 0 }}>
+              <span className="items-group-filter-label">To</span>
+              <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} />
+            </label>
+          </div>
+        )}
+        <button type="button" className="secondary" disabled={loading} onClick={() => void loadReports()}>
+          {loading ? "Refreshing…" : "Refresh"}
+        </button>
+      </div>
+
       {advancedBlocked && <p className="error">{advancedBlocked}</p>}
       <div className="cards reports-cards">
         <div className="stat">
@@ -2849,12 +3105,28 @@ function ReportsPage() {
           <div className="value">{money(Number(summary?.grossSalesCents ?? 0))}</div>
         </div>
         <div className="stat">
+          <div className="label">Net</div>
+          <div className="value">{money(Number(summary?.netSalesCents ?? 0))}</div>
+        </div>
+        <div className="stat">
           <div className="label">Receipts</div>
           <div className="value">{Number(summary?.receiptCount ?? 0)}</div>
         </div>
         <div className="stat">
+          <div className="label">Avg ticket</div>
+          <div className="value">{money(Number(summary?.avgTicketCents ?? 0))}</div>
+        </div>
+        <div className="stat">
           <div className="label">Tax</div>
-          <div className="value">{money(taxes?.totalTaxCents ?? 0)}</div>
+          <div className="value">{money(taxes?.totalTaxCents ?? Number(summary?.taxCents ?? 0))}</div>
+        </div>
+        <div className="stat">
+          <div className="label">Discounts</div>
+          <div className="value">{money(Number(summary?.discountCents ?? 0))}</div>
+        </div>
+        <div className="stat">
+          <div className="label">Tips</div>
+          <div className="value">{money(Number(summary?.tipCents ?? 0))}</div>
         </div>
         <div className="stat">
           <div className="label">Taxable sales</div>
@@ -2863,19 +3135,56 @@ function ReportsPage() {
       </div>
 
       <div className="reports-grid">
-        <ReportTable title="By item" rows={byItem.map((r) => [r.name, String(r.qty), money(r.salesCents)])} headers={["Item", "Qty", "Sales"]} />
-        <ReportTable title="By category" rows={byCat.map((r) => [r.name, String(r.qty), money(r.salesCents)])} headers={["Category", "Qty", "Sales"]} />
-        <ReportTable title="By employee" rows={byEmp.map((r) => [r.name, String(r.receipts), money(r.salesCents)])} headers={["Employee", "Receipts", "Sales"]} />
-        <ReportTable title="Payments" rows={payments.map((r) => [r.name, String(r.count), money(r.amountCents)])} headers={["Type", "Count", "Amount"]} />
+        <ReportTable
+          title="By item"
+          headers={["Item", "Qty", "Sales"]}
+          rows={itemRows}
+          onExport={() => downloadCsv(`sales-by-item-${fromDate}.csv`, ["Item", "Qty", "Sales"], itemRows)}
+        />
+        <ReportTable
+          title="By category"
+          headers={["Category", "Qty", "Sales"]}
+          rows={catRows}
+          onExport={() => downloadCsv(`sales-by-category-${fromDate}.csv`, ["Category", "Qty", "Sales"], catRows)}
+        />
+        <ReportTable
+          title="By employee"
+          headers={["Employee", "Receipts", "Sales"]}
+          rows={empRows}
+          onExport={() => downloadCsv(`sales-by-employee-${fromDate}.csv`, ["Employee", "Receipts", "Sales"], empRows)}
+        />
+        <ReportTable
+          title="Payments"
+          headers={["Type", "Count", "Amount"]}
+          rows={payRows}
+          onExport={() => downloadCsv(`payments-${fromDate}.csv`, ["Type", "Count", "Amount"], payRows)}
+        />
       </div>
     </div>
   );
 }
 
-function ReportTable({ title, headers, rows }: { title: string; headers: string[]; rows: string[][] }) {
+function ReportTable({
+  title,
+  headers,
+  rows,
+  onExport,
+}: {
+  title: string;
+  headers: string[];
+  rows: string[][];
+  onExport?: () => void;
+}) {
   return (
     <div className="panel-box reports-panel">
-      <h3>{title}</h3>
+      <div className="reports-panel-head">
+        <h3>{title}</h3>
+        {onExport && rows.length > 0 ? (
+          <button type="button" className="secondary" onClick={onExport}>
+            CSV
+          </button>
+        ) : null}
+      </div>
       {rows.length === 0 ? (
         <p className="reports-empty">Nothing yet.</p>
       ) : (
@@ -2892,7 +3201,7 @@ function ReportTable({ title, headers, rows }: { title: string; headers: string[
               {rows.map((r, i) => (
                 <tr key={i}>
                   {r.map((c, j) => (
-                    <td key={j} title={c}>
+                    <td key={j} title={c} className={j === 0 ? "stack-title" : undefined} data-label={headers[j]}>
                       {c}
                     </td>
                   ))}
@@ -3114,6 +3423,17 @@ function SettingsPage() {
     paymentTypes: { id: string; name: string; type: string; enabled: boolean; opensDrawer: boolean }[];
     currencySymbol: string;
     textPay: { message: string };
+    paymentsGateway?: {
+      provider: string;
+      stripe: {
+        storeConfigured: boolean;
+        platformConfigured: boolean;
+        ready: boolean;
+        publishableKey: string | null;
+        secretHint: string | null;
+        note: string;
+      };
+    };
   } | null>(null);
   const [billing, setBilling] = useState<{
     planId: string;
@@ -3160,6 +3480,9 @@ function SettingsPage() {
   >([]);
   const [textPayMessage, setTextPayMessage] = useState(DEFAULT_TEXT_PAY_MESSAGE);
   const [textPayMessageMsg, setTextPayMessageMsg] = useState("");
+  const [gatewayForm, setGatewayForm] = useState({ publishableKey: "", secretKey: "" });
+  const [gatewayMsg, setGatewayMsg] = useState("");
+  const [gatewayBusy, setGatewayBusy] = useState(false);
 
   async function load() {
     const [s, b, tp, links] = await Promise.all([
@@ -3178,11 +3501,63 @@ function SettingsPage() {
       printCustomer: s.receipt.printCustomer !== false,
     });
     setTextPayMessage(s.textPay?.message?.trim() || DEFAULT_TEXT_PAY_MESSAGE);
+    setGatewayForm({
+      publishableKey: s.paymentsGateway?.stripe.publishableKey ?? "",
+      secretKey: "",
+    });
   }
 
   useEffect(() => {
     void load();
   }, []);
+
+  async function savePaymentsGateway(e: React.FormEvent) {
+    e.preventDefault();
+    setGatewayMsg("");
+    setGatewayBusy(true);
+    try {
+      const body: { publishableKey?: string; secretKey?: string } = {
+        publishableKey: gatewayForm.publishableKey.trim(),
+      };
+      if (gatewayForm.secretKey.trim()) body.secretKey = gatewayForm.secretKey.trim();
+      const next = await api<{ paymentsGateway: NonNullable<typeof settings>["paymentsGateway"] }>(
+        "/settings/payments-gateway",
+        { method: "PATCH", body: JSON.stringify(body) }
+      );
+      setGatewayForm({
+        publishableKey: next.paymentsGateway?.stripe.publishableKey ?? gatewayForm.publishableKey,
+        secretKey: "",
+      });
+      setGatewayMsg(
+        next.paymentsGateway?.stripe.storeConfigured
+          ? "Stripe connected for this store."
+          : "Publishable key saved. Add the secret key to take live card payments."
+      );
+      await load();
+    } catch (err) {
+      setGatewayMsg(err instanceof Error ? err.message : "Could not save payment gateway");
+    } finally {
+      setGatewayBusy(false);
+    }
+  }
+
+  async function clearStripeSecret() {
+    if (!window.confirm("Remove this store’s Stripe secret key?")) return;
+    setGatewayMsg("");
+    setGatewayBusy(true);
+    try {
+      await api("/settings/payments-gateway", {
+        method: "PATCH",
+        body: JSON.stringify({ clearSecret: true }),
+      });
+      setGatewayMsg("Stripe secret removed for this store.");
+      await load();
+    } catch (err) {
+      setGatewayMsg(err instanceof Error ? err.message : "Could not clear Stripe secret");
+    } finally {
+      setGatewayBusy(false);
+    }
+  }
 
   function openTaxEdit(t: NonNullable<typeof settings>["taxes"][number]) {
     setEditingTax(t);
@@ -3324,11 +3699,86 @@ function SettingsPage() {
       <div className="page-head">
         <div>
           <h2>Settings</h2>
-          <p>Taxes, payment methods, receipt, currency, billing</p>
+          <p>Taxes, card payments, payment methods, receipt, billing</p>
         </div>
       </div>
 
       <StoreDetailsForm store={settings.store} orderingHost={settings.orderingHost} onSaved={() => void load()} />
+
+      <div className="panel-box payments-gateway-panel">
+        <h3>Card payments · Stripe</h3>
+        <p style={{ color: "var(--muted)", marginTop: 0 }}>
+          Connect your own Stripe account so online ordering and text-to-pay take money into your business. Leave blank
+          to keep using the PurePOS platform account when one is available.
+        </p>
+        <p style={{ fontSize: "0.88rem", color: "var(--muted)" }}>
+          {settings.paymentsGateway?.stripe.note ??
+            (textPayStatus?.stripe.configured
+              ? "Card payments are ready."
+              : "Add Stripe keys below to take card payments.")}
+        </p>
+        <ul style={{ color: "var(--muted)", marginTop: 0, paddingLeft: 18, lineHeight: 1.45, fontSize: "0.92rem" }}>
+          <li>
+            Status:{" "}
+            <strong>
+              {settings.paymentsGateway?.stripe.storeConfigured
+                ? "Your Stripe connected"
+                : settings.paymentsGateway?.stripe.platformConfigured || textPayStatus?.stripe.configured
+                  ? "Platform Stripe"
+                  : "Not connected"}
+            </strong>
+          </li>
+          {settings.paymentsGateway?.stripe.secretHint ? (
+            <li>Secret on file: {settings.paymentsGateway.stripe.secretHint}</li>
+          ) : null}
+        </ul>
+        <form onSubmit={(e) => void savePaymentsGateway(e)}>
+          <div className="grid-2">
+            <div className="field">
+              <label htmlFor="stripe-pk">Publishable key</label>
+              <input
+                id="stripe-pk"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="pk_live_… or pk_test_…"
+                value={gatewayForm.publishableKey}
+                onChange={(e) => setGatewayForm({ ...gatewayForm, publishableKey: e.target.value })}
+              />
+            </div>
+            <div className="field">
+              <label htmlFor="stripe-sk">Secret key</label>
+              <input
+                id="stripe-sk"
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder={
+                  settings.paymentsGateway?.stripe.secretHint
+                    ? "Leave blank to keep the key already saved"
+                    : "sk_live_… or sk_test_…"
+                }
+                value={gatewayForm.secretKey}
+                onChange={(e) => setGatewayForm({ ...gatewayForm, secretKey: e.target.value })}
+              />
+            </div>
+          </div>
+          <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: 0 }}>
+            Find both keys in Stripe Dashboard → Developers → API keys. The secret is stored for this store only and
+            never shown in full again.
+          </p>
+          <div className="toolbar">
+            <button type="submit" disabled={gatewayBusy}>
+              {gatewayBusy ? "Saving…" : "Save Stripe keys"}
+            </button>
+            {settings.paymentsGateway?.stripe.storeConfigured ? (
+              <button type="button" className="secondary" disabled={gatewayBusy} onClick={() => void clearStripeSecret()}>
+                Disconnect Stripe
+              </button>
+            ) : null}
+            {gatewayMsg ? <span style={{ color: "var(--muted)" }}>{gatewayMsg}</span> : null}
+          </div>
+        </form>
+      </div>
 
       {billing && (
         <div className="panel-box">

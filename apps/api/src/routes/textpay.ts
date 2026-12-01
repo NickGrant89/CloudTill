@@ -7,7 +7,7 @@ import {
   createTextPayLink,
   publicBaseUrl,
   stripeConfigured,
-  textPayEnvStatus,
+  textPayStatusForStore,
 } from "../services/textPay.js";
 
 export const textPayRouter = Router();
@@ -15,11 +15,8 @@ export const publicTextPayRouter = Router();
 
 textPayRouter.use(requireAuth);
 
-textPayRouter.get("/status", async (_req: AuthedRequest, res) => {
-  res.json({
-    ...textPayEnvStatus(),
-    publicPayBase: `${publicBaseUrl()}/pay`,
-  });
+textPayRouter.get("/status", async (req: AuthedRequest, res) => {
+  res.json(await textPayStatusForStore(req.user!.storeId));
 });
 
 textPayRouter.get("/links", async (req: AuthedRequest, res) => {

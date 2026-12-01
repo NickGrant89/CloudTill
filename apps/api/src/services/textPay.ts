@@ -3,6 +3,12 @@ import { DEFAULT_TEXT_PAY_MESSAGE, TEXT_PAY_MESSAGE_KEY, renderTextPayMessage } 
 import { prisma } from "../db.js";
 import { currencySymbol, formatMoney, lineSubtotal } from "../money.js";
 import { attributionEmployee } from "../company.js";
+import {
+  paymentGatewayStatus,
+  platformStripeConfigured,
+  resolveStripeSecretKey,
+  stripeReadyForStore,
+} from "./paymentGateway.js";
 
 export function publicBaseUrl() {
   return (
@@ -12,8 +18,9 @@ export function publicBaseUrl() {
   ).replace(/\/$/, "");
 }
 
+/** Platform Stripe only — prefer stripeReadyForStore(storeId) when a store is known. */
 export function stripeConfigured() {
-  return Boolean(process.env.STRIPE_SECRET_KEY?.trim());
+  return platformStripeConfigured();
 }
 
 export function twilioConfigured() {
@@ -52,6 +59,23 @@ export function textPayEnvStatus() {
   };
 }
 
+export async function textPayStatusForStore(storeId: string) {
+  const gateway = await paymentGatewayStatus(storeId);
+  const ready = await stripeReadyForStore(storeId);
+  return {
+    ...textPayEnvStatus(),
+    stripe: {
+      ...textPayEnvStatus().stripe,
+      configured: ready,
+      storeConfigured: gateway.stripe.storeConfigured,
+      platformConfigured: gateway.stripe.platformConfigured,
+      note: gateway.stripe.note,
+    },
+    gateway,
+    publicPayBase: `${publicBaseUrl()}/pay`,
+  };
+}
+
 async function parseModifiers(json: string) {
   try {
     const parsed = JSON.parse(json || "[]") as { name: string; priceCents: number }[];
@@ -70,8 +94,10 @@ export async function createStripeCheckoutSession(opts: {
   ticketId?: string | null;
   customerPhone?: string | null;
   lineSummary?: string;
+  secretKey?: string;
 }) {
-  const secret = process.env.STRIPE_SECRET_KEY!.trim();
+  const secret = (opts.secretKey || process.env.STRIPE_SECRET_KEY || "").trim();
+  if (!secret) throw new Error("Stripe secret key is not configured");
   const base = publicBaseUrl();
   const params = new URLSearchParams();
   params.set("mode", "payment");
@@ -357,7 +383,8 @@ export async function createTextPayLink(opts: {
   let stripeSessionId: string | null = null;
   let provider: "stripe" | "hosted" = "hosted";
 
-  if (stripeConfigured()) {
+  const stripeSecret = await resolveStripeSecretKey(opts.storeId);
+  if (stripeSecret) {
     try {
       const session = await createStripeCheckoutSession({
         amountCents: opts.amountCents,
@@ -367,6 +394,7 @@ export async function createTextPayLink(opts: {
         ticketId: opts.ticketId,
         customerPhone: opts.phone,
         lineSummary: opts.note || (opts.ticketId ? "Till payment" : "Payment request"),
+        secretKey: stripeSecret,
       });
       payUrl = session.url;
       stripeSessionId = session.sessionId;
