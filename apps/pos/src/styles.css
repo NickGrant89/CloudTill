@@ -446,11 +446,13 @@ select:focus-visible {
   min-height: var(--catalog-chips-h);
   max-height: var(--catalog-chips-h);
   align-items: center;
-  gap: 8px;
-  padding: 10px 14px;
+  gap: 10px;
+  padding: 10px 16px;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
 }
 
 .chip-row::-webkit-scrollbar,
@@ -461,12 +463,13 @@ select:focus-visible {
 .chip {
   flex: 0 0 auto;
   white-space: nowrap;
-  padding: 0 14px;
+  padding: 0 16px;
   min-height: 40px;
   border-radius: 999px;
   background: rgba(26, 36, 32, 0.06);
   color: var(--panel-ink);
   font-weight: 500;
+  scroll-snap-align: start;
 }
 
 .chip.active {

@@ -1,4 +1,4 @@
-/* Responsive: 768px phone/small tablet, 1100px drawer layout */
+/* Responsive: 768px phone polish, 1100px drawer + stacked list cards (iPad) */
 :root {
   --bo-bp-phone: 768px;
   --bo-bp-drawer: 1100px;
@@ -361,26 +361,28 @@ tr:last-child td {
 .chip-row {
   display: flex;
   flex-wrap: nowrap;
-  gap: 8px;
+  gap: 10px;
   align-items: center;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: thin;
-  padding-bottom: 2px;
+  scroll-snap-type: x proximity;
+  padding: 4px 2px 8px;
 }
 
 .chip {
   flex: 0 0 auto;
-  min-height: 36px;
-  padding: 0 14px;
+  min-height: 40px;
+  padding: 0 16px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: #fff;
   color: var(--ink);
   font-weight: 600;
-  font-size: 0.9rem;
+  font-size: 0.92rem;
   white-space: nowrap;
+  scroll-snap-align: start;
 }
 
 .chip.active {
@@ -389,32 +391,48 @@ tr:last-child td {
   color: #fff;
 }
 
-.items-group-filter-mobile {
-  display: none;
+.items-group-filters {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 16px;
 }
 
-.items-group-filters {
-  margin-bottom: 12px;
+.items-group-filters-scroller {
+  position: relative;
+  min-width: 0;
+}
+
+.items-group-filters-scroller::before,
+.items-group-filters-scroller::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 8px;
+  width: 28px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.items-group-filters-scroller::before {
+  left: 0;
+  background: linear-gradient(to right, var(--bg, #eef6f4) 35%, transparent 100%);
+}
+
+.items-group-filters-scroller::after {
+  right: 0;
+  background: linear-gradient(to left, var(--bg, #eef6f4) 35%, transparent 100%);
 }
 
 .items-group-filters-chips {
-  flex-wrap: nowrap;
-  align-items: center;
-  gap: 8px;
   max-width: 100%;
-  padding: 2px 0 6px;
-}
-
-.items-group-filter-quick {
-  display: flex;
-  gap: 8px;
+  padding-inline: 12px;
 }
 
 .items-group-filter-select-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  margin-top: 10px;
+  gap: 6px;
+  max-width: 420px;
 }
 
 .items-group-filter-label {
@@ -427,7 +445,7 @@ tr:last-child td {
   min-height: 44px;
   width: 100%;
   padding: 0 12px;
-  border-radius: 10px;
+  border-radius: 12px;
   border: 1px solid var(--line);
   background: #fff;
   font-size: 1rem;
@@ -652,8 +670,9 @@ tr:last-child td {
   max-width: 14rem;
 }
 
-/* Phone: every list table stacks as cards (labels injected in stackTables.ts) */
-@media (max-width: 768px) {
+/* Phone + iPad: list tables stack as cards (labels injected in stackTables.ts).
+   Same width as the drawer nav breakpoint so tablets match the phone layout. */
+@media (max-width: 1100px) {
   .table-wrap.stack-cards {
     background: transparent;
     border: none;
@@ -1459,12 +1478,8 @@ tr:last-child td {
 }
 
 @media (max-width: 768px) {
-  .items-group-filter-mobile {
-    display: block;
-  }
-
-  .items-group-filters-chips {
-    display: none;
+  .items-group-filter-select-field {
+    max-width: none;
   }
 
   .dash .page-head {
