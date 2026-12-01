@@ -11,11 +11,15 @@ export type BogoSlot = 0 | 1;
 export const BOGO_SLOT_LABELS = ["First", "Second"] as const;
 
 export const BOGO_STYLES: { id: BogoStyle; label: string; sourceName: string }[] = [
-  { id: "menu", label: "Menu pizza", sourceName: "Pizza — Single" },
+  { id: "menu", label: "Pizza", sourceName: "Pizza — Single" },
   { id: "half", label: "Half & half", sourceName: "Pizza — Half & half" },
   { id: "cyo", label: "Create your own", sourceName: "Pizza — Create your own" },
-  { id: "halfCyo", label: "Half & half toppings", sourceName: "Pizza — Half & half (CYO)" },
+  /** Kept for restoring older tickets — not shown as a pizza type on till / order site. */
+  { id: "halfCyo", label: "Half & half", sourceName: "Pizza — Half & half (CYO)" },
 ];
+
+/** Customer-facing pizza types for deals (drops legacy “Half & half toppings”). */
+export const BOGO_STYLE_CHOICES = BOGO_STYLES.filter((entry) => entry.id !== "halfCyo");
 
 export type BogoModifier = { id: string; name: string; priceCents: number };
 

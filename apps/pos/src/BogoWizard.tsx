@@ -1,6 +1,6 @@
 import {
   BOGO_SLOT_LABELS,
-  BOGO_STYLES,
+  BOGO_STYLE_CHOICES,
   bogoGroupLabel,
   bogoRestoreSelections,
   bogoSizeSelection,
@@ -456,7 +456,7 @@ export function BogoWizard(props: {
       <div className="options-picker-body">
         {!style ? (
           <div className="grid modifier-options-grid">
-            {BOGO_STYLES.map((entry) => (
+            {BOGO_STYLE_CHOICES.map((entry) => (
               <ModifierOptionButton
                 key={entry.id}
                 name={entry.label}
