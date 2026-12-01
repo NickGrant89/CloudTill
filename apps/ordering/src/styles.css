@@ -133,20 +133,22 @@ textarea:focus-visible {
 }
 
 .mark {
-  width: 48px;
-  height: 48px;
+  width: 72px;
+  height: 72px;
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: 16px;
+  border-radius: 20px;
   background: var(--deep);
   color: #fafaf9;
   font-weight: 800;
-  font-size: 1.25rem;
+  font-size: 1.85rem;
   letter-spacing: -0.04em;
 }
 
 .mark.logo {
+  width: 80px;
+  height: 80px;
   object-fit: cover;
   background: #fff;
   border: 1px solid var(--line);
@@ -165,7 +167,7 @@ textarea:focus-visible {
 .hero-brand {
   font-family: var(--display);
   font-weight: 800;
-  font-size: clamp(1.7rem, 6vw, 2.15rem);
+  font-size: clamp(2rem, 7vw, 2.55rem);
   line-height: 1.05;
   letter-spacing: -0.045em;
   margin: 1px 0 0;
@@ -1240,7 +1242,11 @@ textarea:focus-visible {
 
   .hero { margin-bottom: 18px; }
 
-  .hero-brand { font-size: 2.4rem; }
+  .hero-brand { font-size: 2.85rem; }
+
+  .mark { width: 84px; height: 84px; font-size: 2.1rem; border-radius: 22px; }
+
+  .mark.logo { width: 96px; height: 96px; }
 
   .cart-panel {
     display: block;
