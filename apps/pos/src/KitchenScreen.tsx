@@ -407,6 +407,9 @@ export function KitchenScreen({
           <button type="button" className="kds-hide-sm" onClick={toggleFullscreen}>
             Full screen
           </button>
+          <a className="kds-link" href="/guides" target="_blank" rel="noopener noreferrer">
+            Guides
+          </a>
           <a className="kds-link" href={tillHref}>
             Till
           </a>

@@ -60,6 +60,61 @@ function pizzaGroupRole(groupName: string): string {
     .toLowerCase();
 }
 
+/** Consolidated pizza "from" price: lowest positive Size price when variant base is £0. */
+export function consolidatedPizzaFromPriceCents(item: {
+  name: string;
+  variants?: { priceCents: number }[];
+  modifierGroups?: { name: string; modifiers: { priceCents: number }[] }[];
+}): number {
+  const base = item.variants?.[0]?.priceCents ?? 0;
+  if (!isConsolidatedPizzaItem(item.name) || base > 0) return base;
+  const sizeGroup = item.modifierGroups?.find((g) => g.name.trim().toLowerCase() === "size");
+  const prices = (sizeGroup?.modifiers ?? []).map((m) => m.priceCents).filter((p) => p > 0);
+  return prices.length ? Math.min(...prices) : 0;
+}
+
+/** Order Meal Deal / Special Offer modifier groups sensibly (Pizza 1 Base→Sauce→Options→Extras, then Pizza 2). */
+export function sortDealOrSpecialModifierGroups<T extends { name: string }>(
+  itemName: string,
+  groups: T[]
+): T[] {
+  const isDealLike =
+    groups.length > 2 &&
+    /(feast|deal|offer|combo|bundle|special)/i.test(itemName);
+  if (!isDealLike) return groups;
+
+  const isSecondPizza = (name: string): number => {
+    const n = name.toLowerCase();
+    if (/2nd\b|second\b|\bpizza\s*2\b/.test(n)) return 1;
+    // Family Feast: 16" pizza first, 9" pizza second (including "Family Feast Pizza Sauce" which pairs with 9" base).
+    if (/family feast/i.test(itemName)) {
+      if (/\b9\s*(?:”|"|″)?/.test(n) || /^family feast pizza sauce$/i.test(name.trim())) return 1;
+    }
+    return 0;
+  };
+
+  const stepRank = (name: string): number => {
+    const n = name.toLowerCase();
+    if (/size/.test(n)) return 0;
+    if (/base/.test(n)) return 1;
+    if (/sauce/.test(n)) return 2;
+    if (/extra/.test(n)) return 4;
+    if (/remove/.test(n)) return 5;
+    if (/dip|drink|chip|side/.test(n)) return 6;
+    return 3;
+  };
+
+  return [...groups].sort((a, b) => {
+    const sa = isSecondPizza(a.name);
+    const sb = isSecondPizza(b.name);
+    if (sa !== sb) return sa - sb;
+    const ra = stepRank(a.name);
+    const rb = stepRank(b.name);
+    if (ra !== rb) return ra - rb;
+    return 0;
+  });
+}
+
 /** Till tab / receipt labels for consolidated pizza (not half-and-half — use kitchenHalfAndHalfGroupLabel there). */
 export function tillPizzaModGroupLabel(groupName: string): string {
   const n = groupName.trim();

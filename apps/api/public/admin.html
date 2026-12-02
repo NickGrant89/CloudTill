@@ -387,6 +387,7 @@
           <a href="#commission">Commission</a>
           <a href="#businesses">Businesses</a>
           <a href="#activity">Activity</a>
+          <a href="/guides" target="_blank" rel="noopener noreferrer">Guides</a>
         </nav>
         <div class="actions" id="topActions" hidden>
           <button type="button" class="ghost" id="refresh">Refresh</button>
@@ -400,7 +401,7 @@
           <div><input id="secret" type="password" autocomplete="current-password" placeholder="Admin password" /></div>
           <div style="flex: 0 0 auto"><button id="unlock" type="button">Unlock</button></div>
         </div>
-        <p class="msg" id="gateMsg">This is the <strong>PLATFORM_ADMIN_SECRET</strong> value from Railway → web → Variables.</p>
+        <p class="msg" id="gateMsg">Enter the <strong>PLATFORM_ADMIN_SECRET</strong> configured in the host environment.</p>
       </section>
 
       <section id="app" class="hidden">
@@ -1066,7 +1067,7 @@
         try {
           const status = await fetch("/api/admin/status").then((r) => r.json());
           if (!status.configured) {
-            gateMsg.textContent = "Admin isn't switched on: add PLATFORM_ADMIN_SECRET in Railway → web → Variables, redeploy, then come back.";
+            gateMsg.textContent = "Admin isn't switched on: set PLATFORM_ADMIN_SECRET in the host environment, restart, then come back.";
             gateMsg.className = "msg err";
           }
         } catch (_) {}

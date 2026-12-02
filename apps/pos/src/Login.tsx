@@ -251,7 +251,7 @@ export function Login({ onSuccess }: Props) {
             ? "Sign in once with your email — after that staff only need their PIN."
             : changing
               ? "This confirms you can move this phone or iPad to a different till."
-              : `${/\/kitchen\/?$/.test(window.location.pathname) ? "Kitchen screen" : "Till"}: ${device?.storeName ?? "PurePOS Demo Café"}`}
+              : `${/\/kitchen\/?$/.test(window.location.pathname) ? "Kitchen screen" : "Till"}: ${device?.storeName ?? "Demo shop (unpaired)"}`}
           {!pairing && !changing && (
             <button type="button" className="linkish" onClick={() => { setPairing(true); setPinValue(""); setError(""); }}>
               {device ? "Change business" : "Use my business"}
@@ -341,10 +341,15 @@ export function Login({ onSuccess }: Props) {
         {device && !pairing && !changing && (
           <p style={{ marginTop: 12 }}>
             <button type="button" className="linkish" onClick={switchToDemo}>
-              Switch this till to the demo café
+              Switch this till to the demo shop
             </button>
           </p>
         )}
+        <p style={{ marginTop: 14, fontSize: "0.82rem" }}>
+          <a href="/guides" target="_blank" rel="noopener noreferrer" style={{ color: "var(--muted)" }}>
+            Help &amp; guides
+          </a>
+        </p>
       </div>
     </div>
   );

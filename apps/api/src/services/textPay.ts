@@ -43,18 +43,15 @@ export function textPayEnvStatus() {
   return {
     stripe: {
       configured: stripeConfigured(),
-      requiredEnv: ["STRIPE_SECRET_KEY"],
-      optionalEnv: ["STRIPE_WEBHOOK_SECRET"],
       note: stripeConfigured()
-        ? "Checkout Sessions used for text-to-pay links"
-        : "No STRIPE_SECRET_KEY — PurePOS hosted pay page is used instead",
+        ? "Stripe Checkout is enabled for text-to-pay links"
+        : "No platform Stripe key configured",
     },
     twilio: {
       configured: twilioConfigured(),
-      requiredEnv: ["TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"],
       note: twilioConfigured()
         ? "SMS sends when a phone number is provided"
-        : "No Twilio env — staff copy/share the pay link (WhatsApp etc.)",
+        : "SMS isn't enabled — staff copy/share the pay link",
     },
   };
 }
@@ -101,7 +98,7 @@ export async function createStripeCheckoutSession(opts: {
   const base = publicBaseUrl();
   const params = new URLSearchParams();
   params.set("mode", "payment");
-  params.set("success_url", `${base}/pay/${opts.token}?paid=1`);
+  params.set("success_url", `${base}/pay/${opts.token}?session_id={CHECKOUT_SESSION_ID}`);
   params.set("cancel_url", `${base}/pay/${opts.token}?cancelled=1`);
   params.set("client_reference_id", opts.token);
   params.set("metadata[purepos_token]", opts.token);

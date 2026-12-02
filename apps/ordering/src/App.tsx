@@ -1,19 +1,21 @@
 import {
+  consolidatedPizzaFromPriceCents,
   groupPizzaTicketForDisplay,
   isConsolidatedPizzaItem,
   isDealPizzaItem,
   prepareHalfAndHalfLineModifiers,
+  priceModifierPicks,
+  sortDealOrSpecialModifierGroups,
 } from "@cloudtill/shared";
 import { useEffect, useMemo, useState } from "react";
 import { BogoDeal } from "./BogoDeal";
 import { PizzaCustomize } from "./PizzaCustomize";
 
-const DEFAULT_SLUG = "demo-cafe";
 const CART_KEY = "purepos.order.cart.v1";
 const TRACK_KEY = "purepos.order.track.v1";
 const MODE_KEY = "purepos.order.mode.v1";
 
-function resolveStoreSlug() {
+function resolveExplicitStoreSlug(): string | null {
   try {
     const params = new URLSearchParams(window.location.search);
     const fromQuery = params.get("store") || params.get("slug");
@@ -26,7 +28,23 @@ function resolveStoreSlug() {
   } catch {
     /* ignore */
   }
-  return DEFAULT_SLUG;
+  return null;
+}
+
+function friendlyMenuItemName(name: string): string {
+  const n = name.trim();
+  if (n === "Pizza — Single") return "Classic Pizza";
+  if (n === "Pizza — Create your own") return "Create Your Own Pizza";
+  if (n === "Pizza — Half & half") return "Half & Half Pizza";
+  return name;
+}
+
+function itemDisplayPrice(item: Item): string {
+  const fromCents = consolidatedPizzaFromPriceCents(item);
+  if (isConsolidatedPizzaItem(item.name) && (item.variants[0]?.priceCents ?? 0) === 0 && fromCents > 0) {
+    return `from ${money(fromCents)}`;
+  }
+  return money(item.variants[0]?.priceCents ?? 0);
 }
 
 interface Modifier {
@@ -40,7 +58,22 @@ interface ModGroup {
   name: string;
   minSelect: number;
   maxSelect: number;
+  freeSelect?: number;
   modifiers: Modifier[];
+}
+
+interface PaymentsInfo {
+  onlineReady: boolean;
+  stripeConfigured: boolean;
+  demoMode: boolean;
+}
+
+interface PublicStoreEntry {
+  id: string;
+  slug: string;
+  name: string;
+  address: string | null;
+  phone: string | null;
 }
 
 interface Item {
@@ -295,7 +328,7 @@ function statusTitle(status: string, fulfillment: string) {
     case "pending":
       return "Order received";
     case "accepted":
-      return "The café accepted it";
+      return "Order accepted";
     case "preparing":
       return "In the kitchen";
     case "ready":
@@ -328,7 +361,7 @@ function statusCopy(status: string, fulfillment: string) {
     case "cancelled":
       return "This order was cancelled. You can start another whenever you like.";
     default:
-      return "Checking with the café…";
+      return "Checking order status…";
   }
 }
 
@@ -357,19 +390,27 @@ function parseMods(json: string) {
 }
 
 export function App() {
-  const [slug] = useState(() => resolveStoreSlug());
+  const [explicitSlug] = useState(() => resolveExplicitStoreSlug());
+  const slug = explicitSlug ?? "";
+  const [publicStores, setPublicStores] = useState<PublicStoreEntry[] | null>(null);
   const [store, setStore] = useState<StoreInfo | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   const [items, setItems] = useState<Item[]>([]);
   const [taxRateBps, setTaxRateBps] = useState(0);
   const [taxInclusive, setTaxInclusive] = useState(true);
   const [ordering, setOrdering] = useState<OrderingInfo>(DEFAULT_ORDERING);
+  const [payments, setPayments] = useState<PaymentsInfo>({
+    onlineReady: false,
+    stripeConfigured: false,
+    demoMode: false,
+  });
   const [popularIds, setPopularIds] = useState<string[]>([]);
   const [categoryId, setCategoryId] = useState<string | "all">("all");
   const [query, setQuery] = useState("");
   const [cart, setCart] = useState<CartLine[]>(() => {
+    if (!explicitSlug) return [];
     try {
-      const raw = sessionStorage.getItem(`${CART_KEY}:${resolveStoreSlug()}`);
+      const raw = sessionStorage.getItem(`${CART_KEY}:${explicitSlug}`);
       return raw ? (JSON.parse(raw) as CartLine[]) : [];
     } catch {
       return [];
@@ -378,7 +419,7 @@ export function App() {
   const [view, setView] = useState<View>("menu");
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
-  const savedMode = readMode(resolveStoreSlug());
+  const savedMode = explicitSlug ? readMode(explicitSlug) : null;
   const [modeChosen, setModeChosen] = useState(() => Boolean(savedMode));
   const [fulfillment, setFulfillment] = useState<Fulfillment>(() => savedMode ?? "pickup");
   /** Delivery must clear postcode before the menu; eat in / collection skip this. */
@@ -402,7 +443,7 @@ export function App() {
   const [error, setError] = useState("");
   const [menuError, setMenuError] = useState("");
   const [loading, setLoading] = useState(true);
-  const [placed, setPlaced] = useState<PlacedOrder | null>(() => readTracked(resolveStoreSlug()));
+  const [placed, setPlaced] = useState<PlacedOrder | null>(() => (explicitSlug ? readTracked(explicitSlug) : null));
   const [liveOrder, setLiveOrder] = useState<OrderStatus | null>(null);
   const [toast, setToast] = useState("");
 
@@ -413,6 +454,7 @@ export function App() {
   const [modError, setModError] = useState("");
 
   useEffect(() => {
+    if (!slug) return;
     try {
       sessionStorage.setItem(`${CART_KEY}:${slug}`, JSON.stringify(cart));
     } catch {
@@ -421,8 +463,73 @@ export function App() {
   }, [cart, slug]);
 
   useEffect(() => {
-    void fetch(`/api/public/stores/${slug}/menu`)
-      .then(async (res) => {
+    if (!slug) {
+      document.title = "Choose a shop · PurePOS";
+      void fetch("/api/public/stores")
+        .then((r) => r.json())
+        .then((rows) => setPublicStores(Array.isArray(rows) ? rows : []))
+        .catch(() => setPublicStores([]))
+        .finally(() => setLoading(false));
+      return;
+    }
+
+    const params = new URLSearchParams(window.location.search);
+    const checkoutState = params.get("checkout");
+    const checkoutToken = params.get("token");
+    const sessionId = params.get("session_id");
+
+    const confirmPromise =
+      checkoutState === "success" && checkoutToken
+        ? fetch(`/api/public/stores/${encodeURIComponent(slug)}/orders/${encodeURIComponent(checkoutToken)}/confirm`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ sessionId: sessionId || undefined }),
+          })
+            .then(async (res) => {
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || "Could not verify card payment.");
+              const next: PlacedOrder = {
+                orderNumber: data.order.orderNumber,
+                trackingToken: data.trackingToken,
+                createdAt: data.order.createdAt,
+                estimate: data.order.estimate,
+                totalCents: data.order.totalCents,
+                fulfillment: data.order.fulfillment,
+                customerName: data.order.customerName,
+                deliveryAddress: data.order.deliveryAddress ?? undefined,
+                deliveryFeeCents: data.order.deliveryFeeCents ?? 0,
+                lines: data.order.lines ?? [],
+                cardBrand: data.order.cardBrand,
+                cardLast4: data.order.cardLast4,
+                receiptNumber: data.order.receiptNumber,
+              };
+              setPlaced(next);
+              try {
+                localStorage.setItem(`${TRACK_KEY}:${slug}`, JSON.stringify(next));
+              } catch {
+                /* private mode */
+              }
+              setLiveOrder(data.order);
+              setCart([]);
+              setView("menu");
+            })
+            .catch((err) => {
+              setError(err instanceof Error ? err.message : "Could not confirm payment.");
+            })
+            .finally(() => {
+              window.history.replaceState({}, "", `/order/${encodeURIComponent(slug)}`);
+            })
+        : Promise.resolve().then(() => {
+            if (checkoutState === "cancelled") {
+              setError("Checkout cancelled — your basket is still saved.");
+              setView("pay");
+              window.history.replaceState({}, "", `/order/${encodeURIComponent(slug)}`);
+            }
+          });
+
+    void Promise.all([
+      confirmPromise,
+      fetch(`/api/public/stores/${encodeURIComponent(slug)}/menu`).then(async (res) => {
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Could not load menu");
         setStore(data.store);
@@ -436,6 +543,7 @@ export function App() {
         setTaxRateBps(data.tax?.rateBps ?? 0);
         setTaxInclusive(data.tax?.inclusive ?? true);
         if (data.delivery) setDeliveryQuote(data.delivery);
+        if (data.payments) setPayments(data.payments as PaymentsInfo);
         if (data.ordering) {
           const info = data.ordering as OrderingInfo;
           setOrdering(info);
@@ -447,7 +555,8 @@ export function App() {
         }
         setPopularIds(data.popularItemIds ?? []);
         document.title = `Order · ${data.store?.name || "PurePOS"}`;
-      })
+      }),
+    ])
       .catch((err) => setMenuError(err instanceof Error ? err.message : "Could not load menu"))
       .finally(() => setLoading(false));
   }, [slug]);
@@ -715,21 +824,19 @@ export function App() {
 
   function confirmModifiers() {
     if (!modItem) return;
-    for (const group of modItem.modifierGroups) {
+    for (const group of orderedModGroups) {
       const selected = pickedMods[group.id] ?? [];
       if (selected.length < group.minSelect) {
         setModError(`Choose ${group.name} to continue.`);
         return;
       }
     }
-    const modifiers = modItem.modifierGroups.flatMap((group) =>
-      (pickedMods[group.id] ?? []).map((mod) => ({
-        id: mod.id,
-        name: mod.name,
-        priceCents: mod.priceCents,
-        groupName: group.name,
-      }))
-    );
+    const modifiers = modPricedPicks.map((pick) => ({
+      id: pick.modifierId,
+      name: pick.name,
+      priceCents: pick.priceCents,
+      groupName: pick.groupName,
+    }));
     pushCartLine(modItem, modifiers, modQty, modNote.trim());
     setModItem(null);
     setView("menu");
@@ -781,30 +888,43 @@ export function App() {
         return;
       }
     }
-    const exp = cardExp.match(/^(\d{2})\/(\d{2})$/);
-    const expMonth = exp ? Number(exp[1]) : 0;
-    if (!cardName.trim() || !cardNumber.trim() || !exp || expMonth < 1 || expMonth > 12 || cardCvc.trim().length < 3) {
-      setError("Add the card to charge.");
+    if (!payments.onlineReady) {
+      setError("Online card payments aren't set up for this shop yet. Please contact the shop.");
       setView("pay");
       return;
     }
+
+    let cardPayload:
+      | { name: string; number: string; expMonth: number; expYear: number; cvc: string }
+      | undefined;
+    if (!payments.stripeConfigured && payments.demoMode) {
+      const exp = cardExp.match(/^(\d{2})\/(\d{2})$/);
+      const expMonth = exp ? Number(exp[1]) : 0;
+      if (!cardName.trim() || !cardNumber.trim() || !exp || expMonth < 1 || expMonth > 12 || cardCvc.trim().length < 3) {
+        setError("Enter the demo card details to place this test order.");
+        setView("pay");
+        return;
+      }
+      cardPayload = {
+        name: cardName.trim(),
+        number: cardNumber,
+        expMonth,
+        expYear: 2000 + Number(exp[2]),
+        cvc: cardCvc.trim(),
+      };
+    }
+
     setBusy(true);
     setError("");
     try {
-      const res = await fetch(`/api/public/stores/${slug}/orders`, {
+      const res = await fetch(`/api/public/stores/${encodeURIComponent(slug)}/orders`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerName: name.trim(),
           customerPhone: phone || undefined,
           fulfillment,
-          card: {
-            name: cardName.trim(),
-            number: cardNumber,
-            expMonth,
-            expYear: 2000 + Number(exp[2]),
-            cvc: cardCvc.trim(),
-          },
+          ...(cardPayload ? { card: cardPayload } : {}),
           deliveryAddress: fulfillment === "delivery" ? address.trim() : undefined,
           deliveryPostcode: fulfillment === "delivery" ? postcode.trim() : undefined,
           deliveryUnit: fulfillment === "delivery" ? unit.trim() || undefined : undefined,
@@ -821,6 +941,10 @@ export function App() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Order failed");
+      if (data.awaitingPayment && data.checkoutUrl) {
+        window.location.href = data.checkoutUrl;
+        return;
+      }
       const next: PlacedOrder = {
         orderNumber: data.order.orderNumber,
         trackingToken: data.trackingToken,
@@ -864,9 +988,34 @@ export function App() {
     setView("menu");
   }
 
-  const modExtra = Object.values(pickedMods)
-    .flat()
-    .reduce((sum, mod) => sum + mod.priceCents, 0);
+  const orderedModGroups = useMemo(
+    () => (modItem ? sortDealOrSpecialModifierGroups(modItem.name, modItem.modifierGroups) : []),
+    [modItem]
+  );
+
+  const modPricedPicks = useMemo(() => {
+    if (!modItem) return [];
+    const picks = orderedModGroups.flatMap((group) =>
+      (pickedMods[group.id] ?? []).map((mod) => ({
+        modifierId: mod.id,
+        name: mod.name,
+        groupId: group.id,
+        groupName: group.name,
+      }))
+    );
+    return priceModifierPicks(
+      modItem.name,
+      orderedModGroups.map((g) => ({
+        id: g.id,
+        name: g.name,
+        freeSelect: g.freeSelect ?? 0,
+        modifiers: g.modifiers,
+      })),
+      picks
+    );
+  }, [modItem, orderedModGroups, pickedMods]);
+
+  const modExtra = modPricedPicks.reduce((sum, mod) => sum + mod.priceCents, 0);
   const modEach = (modItem?.variants[0]?.priceCents ?? 0) + modExtra;
   const modTotal = modEach * modQty;
 
@@ -885,6 +1034,40 @@ export function App() {
         <p className="eyebrow">PurePOS</p>
         <h1>Opening the menu…</h1>
         <p className="muted">Fast, fair, and ready when you are.</p>
+      </div>
+    );
+  }
+
+  if (!slug) {
+    return (
+      <div className="status-shell">
+        <div className="status-card">
+          <p className="eyebrow">PurePOS</p>
+          <h1>Choose a shop</h1>
+          <p className="status-note">Pick a shop below to open its online menu.</p>
+          <div style={{ display: "grid", gap: 10, marginTop: 18 }}>
+            {(publicStores ?? []).map((s) => (
+              <a
+                key={s.slug}
+                href={`/order/${encodeURIComponent(s.slug)}`}
+                className="place-btn"
+                style={{ textDecoration: "none", display: "block", textAlign: "center" }}
+              >
+                {s.name}
+                {s.address ? ` · ${s.address}` : ""}
+              </a>
+            ))}
+            {publicStores && publicStores.length === 0 && (
+              <a
+                href="/order/demo-cafe"
+                className="place-btn"
+                style={{ textDecoration: "none", display: "block", textAlign: "center" }}
+              >
+                Open demo shop
+              </a>
+            )}
+          </div>
+        </div>
       </div>
     );
   }
@@ -1164,23 +1347,27 @@ export function App() {
             }}
           />
         ) : view === "item" && modItem ? (
-          <section className="customize" aria-label={`Customize ${modItem.name}`}>
+          <section className="customize" aria-label={`Customize ${friendlyMenuItemName(modItem.name)}`}>
             <button type="button" className="back" onClick={() => { setModItem(null); setView("menu"); }}>
               ← Menu
             </button>
             <div className="customize-head">
               <span className="swatch lg" style={{ background: modItem.color || "#2f6b4f" }} />
               <div>
-                <h2>{modItem.name}</h2>
+                <h2>{friendlyMenuItemName(modItem.name)}</h2>
                 {modItem.description && <p className="muted">{modItem.description}</p>}
-                <p className="price-lg">{money(modItem.variants[0]?.priceCents ?? 0)}</p>
+                <p className="price-lg">{itemDisplayPrice(modItem)}</p>
               </div>
             </div>
-            {modItem.modifierGroups.map((group) => (
+            {orderedModGroups.map((group) => (
               <div key={group.id} className="mod-group">
                 <h3>
                   {group.name}
-                  <span>{group.minSelect > 0 ? "Required" : "Optional"}{group.maxSelect > 1 ? " · pick any" : ""}</span>
+                  <span>
+                    {group.minSelect > 0 ? "Required" : "Optional"}
+                    {(group.freeSelect ?? 0) > 0 ? ` · ${group.freeSelect} free` : ""}
+                    {group.maxSelect > 1 ? " · pick multiple" : ""}
+                  </span>
                 </h3>
                 <div className="mod-options">
                   {group.modifiers.map((option) => {
@@ -1205,7 +1392,7 @@ export function App() {
               <input
                 value={modNote}
                 onChange={(e) => setModNote(e.target.value)}
-                placeholder="Oat on the side, extra hot…"
+                placeholder="No onions, extra sauce…"
               />
             </label>
             <div className="qty-row">
@@ -1273,8 +1460,8 @@ export function App() {
                       onClick={() => addItem(item)}
                     >
                       <span className="swatch" style={{ background: item.color || "#0d9488" }} />
-                      <strong>{item.name}</strong>
-                      <span className="price">{money(item.variants[0]?.priceCents ?? 0)}</span>
+                      <strong>{friendlyMenuItemName(item.name)}</strong>
+                      <span className="price">{itemDisplayPrice(item)}</span>
                     </button>
                   ))}
                 </div>
@@ -1296,7 +1483,7 @@ export function App() {
                     >
                       <span className="swatch" style={{ background: item.color || "#0d9488" }} />
                       <span className="dish-copy">
-                        <span className="dish-name">{item.name}</span>
+                        <span className="dish-name">{friendlyMenuItemName(item.name)}</span>
                         {item.description && <span className="dish-desc">{item.description}</span>}
                         <span className="dish-hint">
                           {item.soldOut ? (
@@ -1309,7 +1496,7 @@ export function App() {
                           )}
                         </span>
                       </span>
-                      <span className="dish-price">{money(item.variants[0]?.priceCents ?? 0)}</span>
+                      <span className="dish-price">{itemDisplayPrice(item)}</span>
                     </button>
                   ))}
                 </div>
@@ -1419,6 +1606,7 @@ export function App() {
           onCardNumber={setCardNumber}
           onCardExp={setCardExp}
           onCardCvc={setCardCvc}
+          payments={payments}
         />
       </aside>
 
@@ -1487,6 +1675,7 @@ function Checkout({
   onCardNumber,
   onCardExp,
   onCardCvc,
+  payments,
 }: {
   step: "cart" | "details" | "pay";
   stepIndex: number;
@@ -1533,6 +1722,7 @@ function Checkout({
   onCardNumber: (value: string) => void;
   onCardExp: (value: string) => void;
   onCardCvc: (value: string) => void;
+  payments: PaymentsInfo;
 }) {
   const freeDelivery = Boolean(
     deliveryQuote && fulfillment === "delivery" && subtotal >= deliveryQuote.freeAboveCents
@@ -1733,63 +1923,89 @@ function Checkout({
             {fulfillment === "delivery" && address ? ` · ${address}` : ""}
           </p>
         </div>
-        <h3 className="card-title">Card</h3>
-        <p className="pay-note">
-          Test checkout: no real money is taken. Use <strong>4242 4242 4242 4242</strong>, any future expiry and any
-          3-digit code. Your full card number is never stored.
-        </p>
-        <label className="field">
-          <span>Name on card</span>
-          <input
-            required
-            value={cardName}
-            autoComplete="cc-name"
-            placeholder="Name on card"
-            onChange={(e) => onCardName(e.target.value)}
-          />
-        </label>
-        <label className="field">
-          <span>Card number</span>
-          <input
-            required
-            inputMode="numeric"
-            autoComplete="cc-number"
-            placeholder="4242 4242 4242 4242"
-            value={cardNumber}
-            onChange={(e) => onCardNumber(e.target.value.replace(/\D/g, "").slice(0, 19).replace(/(.{4})/g, "$1 ").trim())}
-          />
-        </label>
-        <div className="card-row">
-          <label className="field">
-            <span>Expiry</span>
-            <input
-              required
-              inputMode="numeric"
-              autoComplete="cc-exp"
-              placeholder="MM/YY"
-              value={cardExp}
-              onChange={(e) => {
-                const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
-                onCardExp(digits.length < 3 ? digits : `${digits.slice(0, 2)}/${digits.slice(2)}`);
-              }}
-            />
-          </label>
-          <label className="field">
-            <span>CVC</span>
-            <input
-              required
-              inputMode="numeric"
-              autoComplete="cc-csc"
-              placeholder="123"
-              value={cardCvc}
-              onChange={(e) => onCardCvc(e.target.value.replace(/\D/g, "").slice(0, 4))}
-            />
-          </label>
-        </div>
+        <h3 className="card-title">Payment</h3>
+        {!payments.onlineReady ? (
+          <p className="error">
+            Online card payments aren&apos;t set up for this shop yet — please contact the shop directly.
+          </p>
+        ) : payments.stripeConfigured ? (
+          <p className="pay-note">
+            You&apos;ll complete payment securely on Stripe Checkout and return straight here for live order tracking.
+          </p>
+        ) : (
+          <>
+            <p className="pay-note">
+              Demo checkout: no real money is taken. Use <strong>4242 4242 4242 4242</strong>, any future expiry and any
+              3-digit code.
+            </p>
+            <label className="field">
+              <span>Name on card</span>
+              <input
+                required
+                value={cardName}
+                autoComplete="cc-name"
+                placeholder="Name on card"
+                onChange={(e) => onCardName(e.target.value)}
+              />
+            </label>
+            <label className="field">
+              <span>Card number</span>
+              <input
+                required
+                inputMode="numeric"
+                autoComplete="cc-number"
+                placeholder="4242 4242 4242 4242"
+                value={cardNumber}
+                onChange={(e) => onCardNumber(e.target.value.replace(/\D/g, "").slice(0, 19).replace(/(.{4})/g, "$1 ").trim())}
+              />
+            </label>
+            <div className="card-row">
+              <label className="field">
+                <span>Expiry</span>
+                <input
+                  required
+                  inputMode="numeric"
+                  autoComplete="cc-exp"
+                  placeholder="MM/YY"
+                  value={cardExp}
+                  onChange={(e) => {
+                    const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+                    onCardExp(digits.length < 3 ? digits : `${digits.slice(0, 2)}/${digits.slice(2)}`);
+                  }}
+                />
+              </label>
+              <label className="field">
+                <span>CVC</span>
+                <input
+                  required
+                  inputMode="numeric"
+                  autoComplete="cc-csc"
+                  placeholder="123"
+                  value={cardCvc}
+                  onChange={(e) => onCardCvc(e.target.value.replace(/\D/g, "").slice(0, 4))}
+                />
+              </label>
+            </div>
+          </>
+        )}
         {step === "pay" && error && <p className="error">{error}</p>}
         {closedMessage && <p className="error">{closedMessage}.</p>}
-        <button className="place-btn" type="submit" disabled={busy || !cart.length || Boolean(closedMessage)}>
-          {busy ? "Taking payment…" : cart.length ? `Place order · ${money(total)}` : "Add items to order"}
+        <button
+          className="place-btn"
+          type="submit"
+          disabled={busy || !cart.length || Boolean(closedMessage) || !payments.onlineReady}
+        >
+          {busy
+            ? payments.stripeConfigured
+              ? "Opening Stripe Checkout…"
+              : "Taking payment…"
+            : !payments.onlineReady
+            ? "Online payment unavailable"
+            : cart.length
+            ? payments.stripeConfigured
+              ? `Pay with Stripe · ${money(total)}`
+              : `Place demo order · ${money(total)}`
+            : "Add items to order"}
         </button>
       </section>
     </form>

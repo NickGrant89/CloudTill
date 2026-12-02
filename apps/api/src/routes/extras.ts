@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth, requireRole, type AuthedRequest } from "../auth.js";
+import { DEMO_COMPANY } from "../company.js";
 import { rejectForeign } from "../tenant.js";
 import { storeAllowsFeature } from "./billing.js";
 
@@ -336,14 +337,28 @@ extrasRouter.post("/stocktake", requireRole("owner", "manager"), async (req: Aut
   res.json({ ok: true, results });
 });
 
-/** Pilot helper: wipe + reseed demo data (owner only). */
-extrasRouter.post("/demo-reset", requireRole("owner"), async (_req: AuthedRequest, res) => {
+/** Demo helper: wipe + reseed demo data (demo store owner only). */
+extrasRouter.post("/demo-reset", requireRole("owner"), async (req: AuthedRequest, res) => {
+  const store = await prisma.store.findUnique({
+    where: { id: req.user!.storeId },
+    select: { companyKey: true },
+  });
+  if (!store || store.companyKey !== DEMO_COMPANY) {
+    return res.status(403).json({ error: "Demo reset is only available on the demo shop." });
+  }
   const { spawn } = await import("node:child_process");
   const { fileURLToPath } = await import("node:url");
   const path = await import("node:path");
   const cwd = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../");
+  const env = { ...process.env };
+  delete env.SEED_FORCE;
   await new Promise<void>((resolve, reject) => {
-    const child = spawn("npx", ["tsx", "prisma/seed.ts"], { cwd, stdio: "inherit", shell: process.platform === "win32" });
+    const child = spawn("npx", ["tsx", "prisma/seed.ts"], {
+      cwd,
+      env,
+      stdio: "inherit",
+      shell: process.platform === "win32",
+    });
     child.on("exit", (code) => (code === 0 ? resolve() : reject(new Error(`Demo reset failed (exit ${code})`))));
     child.on("error", reject);
   });
