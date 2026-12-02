@@ -94,9 +94,15 @@
       <p class="store" id="store">Loading…</p>
     </main>
     <script>
-      const token = location.pathname.split("/").filter(Boolean).pop();
+      const token = location.pathname.split("/").filter(Boolean).pop() || "";
       const params = new URLSearchParams(location.search);
       const app = document.getElementById("app");
+
+      function esc(value) {
+        return String(value ?? "").replace(/[&<>"']/g, function (c) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+        });
+      }
 
       function money(cents, currency) {
         try {
@@ -110,25 +116,30 @@
       }
 
       async function load() {
-        const res = await fetch("/api/public/pay/" + encodeURIComponent(token));
+        const sessionId = params.get("session_id");
+        const query = sessionId ? "?session_id=" + encodeURIComponent(sessionId) : "";
+        const res = await fetch("/api/public/pay/" + encodeURIComponent(token) + query);
         const data = await res.json();
         if (!res.ok) {
-          app.innerHTML = "<p class='brand'>PurePOS</p><p class='err'>" + (data.error || "Not found") + "</p>";
+          app.innerHTML = "<p class='brand'>PurePOS</p><p class='err'>" + esc(data.error || "Not found") + "</p>";
           return;
         }
-        const paid = data.status === "paid" || params.get("paid") === "1";
+        const paid = data.status === "paid";
+        const subtitle = data.stripeCheckout
+          ? "Secure card payment via Stripe Checkout."
+          : data.demoMode
+            ? "Demo payment link."
+            : "Card payment link.";
+
         app.innerHTML =
           "<p class='brand'>PurePOS</p>" +
-          "<p class='store'>" + data.store.name + "</p>" +
-          "<span class='badge'>" + (paid ? "Paid" : data.status) + "</span>" +
-          "<div class='amount'>" + money(data.amountCents, data.currency) + "</div>" +
+          "<p class='store'>" + esc(data.store && data.store.name) + "</p>" +
+          "<span class='badge'>" + esc(paid ? "Paid" : data.status) + "</span>" +
+          "<div class='amount'>" + esc(money(data.amountCents, data.currency)) + "</div>" +
           "<p class='meta'>" +
-            (data.customerName ? data.customerName + "<br/>" : "") +
-            (data.note ? data.note + "<br/>" : "") +
-            (data.note ? "" : "Phone order payment<br/>") +
-            (data.stripeCheckout
-              ? "Secure card payment via Stripe Checkout."
-              : "Hosted PurePOS pay page (set STRIPE_SECRET_KEY for Stripe Checkout).") +
+            (data.customerName ? esc(data.customerName) + "<br/>" : "") +
+            (data.note ? esc(data.note) + "<br/>" : "Phone order payment<br/>") +
+            esc(subtitle) +
           "</p>" +
           "<div id='actions'></div>" +
           "<p class='meta' id='msg'></p>";
@@ -149,33 +160,42 @@
           a.textContent = "Pay securely with card";
           a.onclick = () => { location.href = data.payUrl; };
           actions.appendChild(a);
-        } else {
+        } else if (data.demoMode) {
           const b = document.createElement("button");
-          b.textContent = "Confirm payment";
+          b.textContent = "Confirm demo payment";
           b.onclick = async () => {
             b.disabled = true;
             b.textContent = "Processing…";
-            const r = await fetch("/api/public/pay/" + encodeURIComponent(token) + "/pay", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+            const r = await fetch("/api/public/pay/" + encodeURIComponent(token) + "/pay", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: "{}",
+            });
             const j = await r.json();
             if (!r.ok) {
               msg.className = "err";
               msg.textContent = j.error || "Payment failed";
               b.disabled = false;
-              b.textContent = "Confirm payment";
+              b.textContent = "Confirm demo payment";
               return;
             }
-            location.search = "?paid=1";
+            location.replace("/pay/" + encodeURIComponent(token));
           };
           actions.appendChild(b);
           const note = document.createElement("p");
           note.className = "meta";
           note.style.marginTop = "10px";
-          note.textContent = "Demo / pilot: confirms payment on this page when Stripe is not configured.";
+          note.textContent = "Demo mode: simulates payment on this test shop.";
           actions.appendChild(note);
+        } else {
+          msg.className = "err";
+          msg.textContent = "Online card payment isn't set up for this shop yet. Please contact the shop" +
+            (data.store && data.store.phone ? " on " + data.store.phone : "") + ".";
         }
       }
       load().catch((e) => {
-        app.innerHTML = "<p class='err'>" + (e.message || "Failed to load") + "</p>";
+        app.innerHTML = "<p class='brand'>PurePOS</p><p class='err'></p>";
+        app.querySelector(".err").textContent = e && e.message ? e.message : "Failed to load";
       });
     </script>
   </body>

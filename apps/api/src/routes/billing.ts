@@ -5,6 +5,7 @@ import { PLANS, getPlan, planHasFeature, type PlanId } from "@cloudtill/shared";
 import { prisma } from "../db.js";
 import { hashPin, requireAuth, requireRole, type AuthedRequest } from "../auth.js";
 import { companyStoreIds } from "../company.js";
+import { createRateLimiter } from "../rateLimit.js";
 
 export const billingRouter = Router();
 export const publicBillingRouter = Router();
@@ -280,7 +281,13 @@ publicBillingRouter.get("/plans", (_req, res) => {
   });
 });
 
-publicBillingRouter.post("/signup", async (req, res) => {
+const publicSignupLimiter = createRateLimiter({
+  windowMs: 60 * 60 * 1000,
+  max: 12,
+  message: "Too many sign-up attempts from this connection. Please try again later.",
+});
+
+publicBillingRouter.post("/signup", publicSignupLimiter, async (req, res) => {
   const body = z
     .object({
       businessName: z.string().min(2),
@@ -383,34 +390,48 @@ publicBillingRouter.post("/activate-license", async (req, res) => {
   });
 });
 
-publicBillingRouter.post("/stripe/checkout", async (req, res) => {
-  if (!process.env.STRIPE_SECRET_KEY) {
-    return res.status(501).json({
-      error: "Stripe is not configured",
-      requiredEnv: ["STRIPE_SECRET_KEY", "STRIPE_PRICE_STARTER", "STRIPE_PRICE_PRO", "STRIPE_PRICE_MULTI"],
-    });
-  }
-  const body = z.object({ planId: z.enum(["starter", "pro", "multi"]), email: z.string().email().optional() }).safeParse(req.body);
-  if (!body.success) return res.status(400).json({ error: "planId required" });
+publicBillingRouter.post("/stripe/checkout", publicSignupLimiter, async (req, res) => {
+  const secret = process.env.STRIPE_SECRET_KEY?.trim();
+  const parsed = z
+    .object({ planId: z.enum(["starter", "pro", "multi"]), email: z.string().email().optional() })
+    .safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "planId required" });
+
   const priceMap: Record<PlanId, string | undefined> = {
-    starter: process.env.STRIPE_PRICE_STARTER,
-    pro: process.env.STRIPE_PRICE_PRO,
-    multi: process.env.STRIPE_PRICE_MULTI,
+    starter: process.env.STRIPE_PRICE_STARTER?.trim(),
+    pro: process.env.STRIPE_PRICE_PRO?.trim(),
+    multi: process.env.STRIPE_PRICE_MULTI?.trim(),
   };
-  const priceId = priceMap[body.data.planId];
-  if (!priceId) {
-    return res.status(501).json({
-      error: `Missing Stripe price id for ${body.data.planId}`,
-      requiredEnv: [`STRIPE_PRICE_${body.data.planId.toUpperCase()}`],
+  const priceId = priceMap[parsed.data.planId];
+  if (!secret || !priceId) {
+    return res.status(503).json({
+      error: "Online plan checkout isn't available right now. Please sign up for a free trial or contact sales.",
     });
   }
-  // Intentionally no invented secrets — wire Stripe SDK when keys + price IDs are present in a follow-up.
-  res.status(501).json({
-    error: "Stripe Checkout wiring pending SDK install",
-    hint: "Add stripe package + checkout session create using STRIPE_SECRET_KEY and price IDs",
-    priceIdPresent: true,
-    email: body.data.email ?? null,
+
+  const base = (process.env.PUBLIC_BASE_URL || "https://purepos.co.uk").replace(/\/+$/, "");
+  const form = new URLSearchParams();
+  form.set("mode", "subscription");
+  form.set("line_items[0][price]", priceId);
+  form.set("line_items[0][quantity]", "1");
+  form.set("success_url", `${base}/?checkout=success&plan=${parsed.data.planId}`);
+  form.set("cancel_url", `${base}/#pricing`);
+  form.set("metadata[purepos_plan_id]", parsed.data.planId);
+  if (parsed.data.email) form.set("customer_email", parsed.data.email);
+
+  const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${secret}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: form.toString(),
   });
+  const data = (await r.json().catch(() => ({}))) as { id?: string; url?: string; error?: { message?: string } };
+  if (!r.ok || !data.url) {
+    return res.status(502).json({ error: data.error?.message || "Could not start Stripe Checkout." });
+  }
+  res.json({ ok: true, sessionId: data.id, url: data.url });
 });
 
 billingRouter.use(requireAuth);

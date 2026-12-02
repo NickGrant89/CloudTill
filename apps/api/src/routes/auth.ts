@@ -5,6 +5,7 @@ import { checkPin, requireAuth, requireRole, signToken, type AuthedRequest } fro
 import { TEXT_PAY_MESSAGE_KEY, type Role } from "@cloudtill/shared";
 import { companyStoreIds, DEMO_COMPANY, sameCompany } from "../company.js";
 import { parseBody } from "../parse.js";
+import { createRateLimiter } from "../rateLimit.js";
 import {
   BILLING_LICENSE_KEY,
   BILLING_LICENSE_LAST_KEY,
@@ -51,11 +52,17 @@ async function session(emp: EmployeeRow, storeId = emp.storeId) {
   return {
     token,
     user: { id: emp.id, name: emp.name, email: emp.email, role: emp.role, storeId },
-    store,
+    store: { ...store, isDemo: store.companyKey === DEMO_COMPANY },
     registers,
     stores,
   };
 }
+
+const loginRateLimit = createRateLimiter({
+  windowMs: 5 * 60 * 1000,
+  max: 20,
+  message: "Too many sign-in attempts. Please wait a few minutes and try again.",
+});
 
 const loginBodySchema = z.object({
   email: z.string().email().optional(),
@@ -65,7 +72,7 @@ const loginBodySchema = z.object({
   client: z.enum(["backoffice", "pos"]).optional(),
 });
 
-authRouter.post("/login", async (req, res) => {
+authRouter.post("/login", loginRateLimit, async (req, res) => {
   const body = parseBody(loginBodySchema, req.body, res);
   if (!body) return;
 

@@ -2,16 +2,28 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { requireAuth, requireRole, type AuthedRequest } from "../auth.js";
+import { DEMO_COMPANY } from "../company.js";
+import { createRateLimiter } from "../rateLimit.js";
+import {
+  fetchStripeCheckoutSession,
+  resolveStripeSecretKey,
+  verifyStripeWebhookSignature,
+} from "../services/paymentGateway.js";
 import {
   completeTextPay,
   createTextPayLink,
-  publicBaseUrl,
-  stripeConfigured,
   textPayStatusForStore,
 } from "../services/textPay.js";
+import { finalizeOnlineOrderFromStripeSession } from "./ordering.js";
 
 export const textPayRouter = Router();
 export const publicTextPayRouter = Router();
+
+const publicPayLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 25,
+  message: "Too many payment attempts. Please wait a few minutes and try again.",
+});
 
 textPayRouter.use(requireAuth);
 
@@ -134,14 +146,37 @@ async function computeTicketDue(ticketId: string) {
   return subtotal - ticket.discountCents + taxCents + ticket.tipCents;
 }
 
-/** Public: fetch link status / details */
+/** Public: fetch link status / details (verifying Stripe Checkout session_id on return if present) */
 publicTextPayRouter.get("/:token", async (req, res) => {
   const token = String(req.params.token);
-  const link = await prisma.textPayLink.findUnique({
+  let link = await prisma.textPayLink.findUnique({
     where: { token },
-    include: { store: { select: { name: true, currency: true, phone: true } } },
+    include: { store: { select: { id: true, name: true, currency: true, phone: true, companyKey: true } } },
   });
   if (!link) return res.status(404).json({ error: "Payment link not found" });
+
+  const sessionId = typeof req.query.session_id === "string" ? req.query.session_id.trim() : "";
+  if (sessionId && link.stripeSessionId && sessionId === link.stripeSessionId && link.status !== "paid") {
+    const stripeSecret = await resolveStripeSecretKey(link.storeId);
+    if (stripeSecret) {
+      try {
+        const session = await fetchStripeCheckoutSession(sessionId, stripeSecret);
+        if (
+          session.paymentStatus === "paid" &&
+          (session.amountTotal === null || session.amountTotal === link.amountCents)
+        ) {
+          await completeTextPay(link.id);
+          link = await prisma.textPayLink.findUniqueOrThrow({
+            where: { id: link.id },
+            include: { store: { select: { id: true, name: true, currency: true, phone: true, companyKey: true } } },
+          });
+        }
+      } catch (e) {
+        console.error("text-pay session verify failed", e);
+      }
+    }
+  }
+
   res.json({
     token: link.token,
     status: link.status,
@@ -151,21 +186,34 @@ publicTextPayRouter.get("/:token", async (req, res) => {
     note: link.note,
     payUrl: link.payUrl,
     stripeCheckout: Boolean(link.stripeSessionId),
-    store: link.store,
+    demoMode: link.store.companyKey === DEMO_COMPANY,
+    store: {
+      name: link.store.name,
+      currency: link.store.currency,
+      phone: link.store.phone,
+    },
     paidAt: link.paidAt,
   });
 });
 
-/** Public: customer confirms demo/hosted payment (when Stripe not used) */
-publicTextPayRouter.post("/:token/pay", async (req, res) => {
+/** Public: customer confirms demo payment (only allowed for demo shop without Stripe Checkout) */
+publicTextPayRouter.post("/:token/pay", publicPayLimiter, async (req, res) => {
   const token = String(req.params.token);
-  const link = await prisma.textPayLink.findUnique({ where: { token } });
+  const link = await prisma.textPayLink.findUnique({
+    where: { token },
+    include: { store: { select: { id: true, companyKey: true } } },
+  });
   if (!link) return res.status(404).json({ error: "Payment link not found" });
   if (link.status === "paid") return res.json({ ok: true, alreadyPaid: true });
-  if (link.stripeSessionId && stripeConfigured()) {
+  if (link.stripeSessionId) {
     return res.status(400).json({
-      error: "This link uses Stripe Checkout — open the pay URL to complete card payment",
+      error: "This link uses Stripe Checkout — open the pay URL to complete card payment.",
       payUrl: link.payUrl,
+    });
+  }
+  if (link.store.companyKey !== DEMO_COMPANY) {
+    return res.status(403).json({
+      error: "Online card payments aren't set up for this shop yet. Please contact the shop.",
     });
   }
   try {
@@ -181,31 +229,60 @@ publicTextPayRouter.post("/:token/pay", async (req, res) => {
   }
 });
 
-/** Stripe webhook (Checkout session completed) — raw body optional; we use JSON if parsed */
+/** Stripe webhook (Checkout session completed for Text-to-Pay and Online Orders) */
 publicTextPayRouter.post("/stripe/webhook", async (req: Request, res: Response) => {
+  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
+  const rawBody = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (secret) {
+    const sig = String(req.headers["stripe-signature"] || "");
+    if (!rawBody || !verifyStripeWebhookSignature(rawBody, sig, secret)) {
+      return res.status(400).json({ error: "Invalid Stripe signature" });
+    }
+  }
+
   const event = req.body as {
     type?: string;
-    data?: { object?: { client_reference_id?: string; metadata?: { purepos_token?: string }; payment_status?: string } };
+    data?: {
+      object?: {
+        id?: string;
+        client_reference_id?: string;
+        metadata?: { purepos_token?: string; purepos_order_token?: string };
+        payment_status?: string;
+      };
+    };
   };
-  // Optional signature check when STRIPE_WEBHOOK_SECRET set (simplified — production should use stripe SDK constructEvent)
-  const secret = process.env.STRIPE_WEBHOOK_SECRET?.trim();
-  if (secret) {
-    const sig = req.headers["stripe-signature"];
-    if (!sig) return res.status(400).json({ error: "Missing stripe-signature" });
-    // Accept presence of secret + signature header; full HMAC verification needs raw body buffer.
-  }
 
   if (event?.type === "checkout.session.completed" || event?.type === "checkout.session.async_payment_succeeded") {
     const obj = event.data?.object;
-    const token = obj?.client_reference_id || obj?.metadata?.purepos_token;
-    if (token && (obj?.payment_status === "paid" || event.type === "checkout.session.completed")) {
-      const link = await prisma.textPayLink.findUnique({ where: { token } });
+    const sessionId = obj?.id?.trim() || "";
+    const textPayToken = obj?.metadata?.purepos_token || (!obj?.metadata?.purepos_order_token ? obj?.client_reference_id : undefined);
+
+    if (textPayToken) {
+      const link = await prisma.textPayLink.findUnique({ where: { token: textPayToken } });
       if (link && link.status !== "paid") {
         try {
-          await completeTextPay(link.id);
+          let verified = Boolean(secret) && obj?.payment_status === "paid";
+          if (!verified && sessionId && link.stripeSessionId === sessionId) {
+            const stripeSecret = await resolveStripeSecretKey(link.storeId);
+            if (stripeSecret) {
+              const session = await fetchStripeCheckoutSession(sessionId, stripeSecret);
+              verified =
+                session.paymentStatus === "paid" &&
+                (session.amountTotal === null || session.amountTotal === link.amountCents);
+            }
+          }
+          if (verified) await completeTextPay(link.id);
         } catch (e) {
           console.error("text-pay webhook complete failed", e);
         }
+      }
+    }
+
+    if (sessionId) {
+      try {
+        await finalizeOnlineOrderFromStripeSession(sessionId);
+      } catch (e) {
+        console.error("online-order webhook finalize failed", e);
       }
     }
   }

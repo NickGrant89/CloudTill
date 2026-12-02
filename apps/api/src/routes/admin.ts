@@ -1,7 +1,9 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import { getPlan, type PlanId } from "@cloudtill/shared";
+import { createRateLimiter } from "../rateLimit.js";
 import {
   BILLING_LICENSE_KEY,
   BILLING_LICENSE_LAST_KEY,
@@ -27,18 +29,30 @@ function adminSecretConfigured() {
   return Boolean(process.env.PLATFORM_ADMIN_SECRET?.trim());
 }
 
+function secretsMatch(provided: string, configured: string): boolean {
+  const a = crypto.createHash("sha256").update(provided).digest();
+  const b = crypto.createHash("sha256").update(configured).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+const adminAuthLimiter = createRateLimiter({
+  windowMs: 15 * 60 * 1000,
+  max: 25,
+  message: "Too many admin authentication attempts. Try again later.",
+});
+
 function requirePlatformAdmin(req: import("express").Request, res: import("express").Response, next: import("express").NextFunction) {
   const configured = process.env.PLATFORM_ADMIN_SECRET?.trim();
   if (!configured) {
     return res.status(503).json({
-      error: "Platform admin is not configured. Set PLATFORM_ADMIN_SECRET on the host.",
+      error: "Platform admin is not configured.",
     });
   }
   const header = req.header("x-platform-admin-secret") || "";
   const bearer = (req.header("authorization") || "").replace(/^Bearer\s+/i, "").trim();
   const provided = header.trim() || bearer;
-  if (!provided || provided !== configured) {
-    return res.status(401).json({ error: "Unauthorized" });
+  if (!provided || !secretsMatch(provided, configured)) {
+    return adminAuthLimiter(req, res, () => res.status(401).json({ error: "Unauthorized" }));
   }
   next();
 }

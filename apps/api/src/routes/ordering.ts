@@ -2,10 +2,23 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db.js";
 import {
+  BOGO_STYLES,
+  bogoVisibleGroups,
   checkDeliveryArea,
+  dealPizzaInches,
+  dealPizzaSlots,
+  halfAndHalfExtrasTicketSideFromGroupName,
+  halfAndHalfRemoveTicketSideFromGroupName,
+  halfAndHalfWizardStepForGroup,
+  isDealPizzaItem,
+  isHalfAndHalfWizardItem,
+  modifierGroupInchSize,
   prepareHalfAndHalfLineModifiers,
+  priceModifierPicks,
   publicDeliveryAreas,
   receiptModifierLines,
+  sizeModifier,
+  visiblePizzaModifierGroups,
 } from "@cloudtill/shared";
 import { buildKitchenTicketText, queueKitchenPrintJob } from "../kitchenTicket.js";
 import { owned } from "../tenant.js";
@@ -13,7 +26,15 @@ import { soldOutItemIds } from "../services/soldOut.js";
 import { requireAuth, type AuthedRequest } from "../auth.js";
 import { calcTax, lineSubtotal } from "../money.js";
 import { storeAllowsFeature } from "./billing.js";
-import { attributionEmployee } from "../company.js";
+import { attributionEmployee, DEMO_COMPANY } from "../company.js";
+import { createRateLimiter } from "../rateLimit.js";
+import {
+  createOnlineOrderStripeSession,
+  fetchStripeCheckoutSession,
+  resolveStripeSecretKey,
+  stripeReadyForStore,
+} from "../services/paymentGateway.js";
+import { publicBaseUrl } from "../services/textPay.js";
 import { randomBytes } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -32,6 +53,12 @@ import {
 
 export const publicOrderingRouter = Router();
 export const kitchenRouter = Router();
+
+const publicOrderLimiter = createRateLimiter({
+  windowMs: 10 * 60 * 1000,
+  max: 25,
+  message: "Too many order requests from this connection. Please wait a moment and try again.",
+});
 
 async function resolveStore(slugOrId: string) {
   return prisma.store.findFirst({
@@ -75,7 +102,7 @@ publicOrderingRouter.get("/stores/:slug/menu", async (req, res) => {
   const store = await resolveStore(req.params.slug);
   if (!store) return res.status(404).json({ error: "Store not found" });
 
-  const [categories, items, tax, settings, soldOut, popular] = await Promise.all([
+  const [categories, items, tax, settings, soldOut, popular, stripeReady] = await Promise.all([
     prisma.category.findMany({ where: { storeId: store.id }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] }),
     prisma.item.findMany({
       where: { storeId: store.id, active: true },
@@ -94,7 +121,10 @@ publicOrderingRouter.get("/stores/:slug/menu", async (req, res) => {
     readOrderingSettings(store.id),
     soldOutItemIds(store.id),
     popularItemIds(store.id),
+    stripeReadyForStore(store.id),
   ]);
+
+  const isDemo = store.companyKey === DEMO_COMPANY;
 
   res.json({
     store: {
@@ -114,6 +144,11 @@ publicOrderingRouter.get("/stores/:slug/menu", async (req, res) => {
     })),
     popularItemIds: popular,
     ordering: publicOrderingInfo(settings),
+    payments: {
+      onlineReady: isDemo || stripeReady,
+      stripeConfigured: stripeReady,
+      demoMode: isDemo,
+    },
     delivery: {
       feeCents: settings.deliveryFeeCents,
       freeAboveCents: settings.freeDeliveryAboveCents,
@@ -167,8 +202,8 @@ publicOrderingRouter.post("/stores/:slug/delivery-check", async (req, res) => {
   });
 });
 
-publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
-  const store = await resolveStore(req.params.slug);
+publicOrderingRouter.post("/stores/:slug/orders", publicOrderLimiter, async (req, res) => {
+  const store = await resolveStore(String(req.params.slug));
   if (!store) return res.status(404).json({ error: "Store not found" });
   if (!(await storeAllowsFeature(store.id, "online_ordering"))) {
     return res.status(402).json({ error: "Online ordering needs an active Complete or Multi plan. Upgrade in Settings → Billing." });
@@ -185,21 +220,30 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       deliveryUnit: z.string().optional(),
       deliveryInstructions: z.string().optional(),
       note: z.string().optional(),
-      card: z.object({
-        name: z.string().min(1),
-        number: z.string().min(12),
-        expMonth: z.number().int().min(1).max(12),
-        expYear: z.number().int(),
-        cvc: z.string().min(3).max(4),
-      }),
+      card: z
+        .object({
+          name: z.string().min(1),
+          number: z.string().min(12),
+          expMonth: z.number().int().min(1).max(12),
+          expYear: z.number().int(),
+          cvc: z.string().min(3).max(4),
+        })
+        .optional(),
       lines: z
         .array(
           z.object({
             variantId: z.string(),
             quantity: z.number().int().min(1).max(99).default(1),
             modifiers: z
-              .array(z.object({ id: z.string().optional(), name: z.string(), priceCents: z.number().int().optional() }))
-              .max(30)
+              .array(
+                z.object({
+                  id: z.string().optional(),
+                  name: z.string(),
+                  priceCents: z.number().int().optional(),
+                  groupName: z.string().max(120).optional(),
+                })
+              )
+              .max(50)
               .optional(),
             note: z.string().max(200).optional(),
           })
@@ -236,8 +280,20 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     }
   }
 
-  const card = authorizeCard(body.card);
-  if ("error" in card) return res.status(400).json({ error: card.error });
+  const isDemo = store.companyKey === DEMO_COMPANY;
+  const stripeSecret = await resolveStripeSecretKey(store.id);
+  if (!isDemo && !stripeSecret) {
+    return res.status(402).json({
+      error: "Online card payments aren't set up for this shop yet. Please contact the shop.",
+    });
+  }
+
+  let demoCard = { brand: "Demo", last4: "4242" };
+  if (!stripeSecret && isDemo && body.card) {
+    const checked = authorizeCard(body.card);
+    if ("error" in checked) return res.status(400).json({ error: checked.error });
+    demoCard = checked;
+  }
 
   const employee = await attributionEmployee(store.id);
   const cardType =
@@ -248,7 +304,7 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       where: { storeId: store.id, type: "card" },
     }));
   if (!employee || !cardType) {
-    return res.status(400).json({ error: "Card payments aren't set up for this café." });
+    return res.status(400).json({ error: "Card payments aren't set up for this shop." });
   }
 
   const register =
@@ -267,11 +323,29 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     note?: string;
   }[] = [];
 
+  type DealCatalogRow = Awaited<ReturnType<typeof loadDealSourceCatalog>>[number];
+  let dealCatalogCache: DealCatalogRow[] | null = null;
+  async function getDealCatalog() {
+    if (!dealCatalogCache) {
+      dealCatalogCache = await loadDealSourceCatalog(store!.id);
+    }
+    return dealCatalogCache;
+  }
+
   for (const line of body.lines) {
     const variant = await prisma.variant.findUnique({
       where: { id: line.variantId },
       include: {
-        item: { include: { modifierGroups: { include: { modifiers: { where: { active: true } } } } } },
+        item: {
+          include: {
+            modifierGroups: {
+              orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+              include: {
+                modifiers: { where: { active: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+              },
+            },
+          },
+        },
       },
     });
     if (!variant || variant.item.storeId !== store.id || !variant.active || !variant.item.active) {
@@ -280,33 +354,23 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     if (soldOut.has(variant.itemId)) {
       return res.status(409).json({ error: `Sorry, ${variant.item.name} has just sold out. Please remove it.` });
     }
-    const allowed = variant.item.modifierGroups.flatMap((group) =>
-      group.modifiers.map((modifier) => ({ ...modifier, groupName: group.name, groupOrder: group.sortOrder }))
-    );
-    const mods: { name: string; priceCents: number; groupName?: string; groupOrder: number; optionOrder: number; groupId: string }[] = [];
-    for (const m of line.modifiers ?? []) {
-      const match = allowed.find((a) => (m.id ? a.id === m.id : a.name === m.name));
-      if (!match) {
-        return res.status(400).json({ error: `"${m.name}" isn't available for ${variant.item.name} any more.` });
+
+    let ticketMods: { name: string; priceCents: number; groupName?: string }[] = [];
+    if (isDealPizzaItem(variant.item.name)) {
+      const catalog = await getDealCatalog();
+      const dealResult = resolveDealLineModifiers(variant.item.name, line.modifiers ?? [], catalog);
+      if ("error" in dealResult) {
+        return res.status(400).json({ error: dealResult.error });
       }
-      mods.push({
-        name: match.name,
-        priceCents: match.priceCents,
-        groupName: match.groupName,
-        groupOrder: match.groupOrder,
-        optionOrder: match.sortOrder,
-        groupId: match.groupId,
-      });
+      ticketMods = dealResult.mods;
+    } else {
+      const lineResult = resolveStandardLineModifiers(variant.item, line.modifiers ?? []);
+      if ("error" in lineResult) {
+        return res.status(400).json({ error: lineResult.error });
+      }
+      ticketMods = lineResult.mods;
     }
-    mods.sort((a, b) => a.groupOrder - b.groupOrder || a.groupId.localeCompare(b.groupId) || a.optionOrder - b.optionOrder);
-    const ticketMods = prepareHalfAndHalfLineModifiers(
-      variant.item.name,
-      mods.map((mod) => ({
-        name: mod.name,
-        priceCents: mod.priceCents,
-        groupName: mod.groupName,
-      }))
-    ).mods;
+
     const modSum = ticketMods.reduce((s, m) => s + (m.priceCents ?? 0), 0);
     subtotal += lineSubtotal(variant.priceCents, line.quantity, modSum, 0);
     resolvedLines.push({
@@ -366,51 +430,19 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       : null,
   ].filter(Boolean);
   const orderNote = orderNoteParts.length ? orderNoteParts.join(" · ") : null;
-
-  const ticketNote = [
-    body.fulfillment === "delivery" ? "DELIVERY" : body.fulfillment,
-    body.customerName,
-    body.customerPhone,
-    deliveryAddressLine || null,
-    orderNote,
-  ]
-    .filter(Boolean)
-    .join(" · ");
-
-  const ticket = await prisma.ticket.create({
-    data: {
-      storeId: store.id,
-      registerId: register.id,
-      name: `Online ${orderNumber}`,
-      status: "held",
-      source: "online",
-      kitchenStatus: "queued",
-      note: ticketNote,
-      lines: {
-        create: resolvedLines.map((l) => ({
-          variantId: l.variantId,
-          name: l.name,
-          quantity: l.quantity,
-          unitPriceCents: l.unitPriceCents,
-          modifiersJson: l.modifiersJson,
-          note: l.note,
-        })),
-      },
-    },
-  });
+  const trackingToken = randomBytes(16).toString("base64url");
 
   const order = await prisma.onlineOrder.create({
     data: {
       storeId: store.id,
-      ticketId: ticket.id,
       orderNumber,
       customerName: body.customerName,
       customerPhone: body.customerPhone,
       customerEmail: body.customerEmail,
       fulfillment: body.fulfillment,
-      status: "pending",
+      status: "awaiting_payment",
       channel: "web",
-      trackingToken: randomBytes(16).toString("base64url"),
+      trackingToken,
       note: orderNote,
       deliveryAddress: body.fulfillment === "delivery" ? deliveryAddressLine || null : null,
       deliveryFeeCents,
@@ -431,17 +463,205 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     include: { lines: true },
   });
 
-  // Kitchen print job (mock) — delivery clearly labeled for runners
+  if (stripeSecret) {
+    try {
+      const summary = resolvedLines.map((l) => `${l.quantity}x ${l.name}`).join(", ");
+      const session = await createOnlineOrderStripeSession({
+        secretKey: stripeSecret,
+        baseUrl: publicBaseUrl(),
+        storeId: store.id,
+        storeSlug: store.slug,
+        storeName: store.name,
+        orderId: order.id,
+        orderNumber: order.orderNumber,
+        trackingToken,
+        totalCents,
+        currency: store.currency || "GBP",
+        customerEmail: body.customerEmail,
+        lineSummary: summary || order.orderNumber,
+      });
+      await prisma.onlineOrder.update({
+        where: { id: order.id },
+        data: { stripeSessionId: session.sessionId },
+      });
+      return res.status(201).json({
+        awaitingPayment: true,
+        checkoutUrl: session.url,
+        trackingToken,
+        orderNumber,
+        deliveryFeeCents,
+        deliveryEstimate,
+      });
+    } catch (e) {
+      await prisma.onlineOrder.delete({ where: { id: order.id } }).catch(() => undefined);
+      return res.status(502).json({
+        error: e instanceof Error ? e.message : "Could not start Stripe Checkout.",
+      });
+    }
+  }
+
+  // Demo shop without Stripe configured: finalize demo order immediately.
+  const finalized = await finalizePaidOnlineOrder(order.id, demoCard);
+  return res.status(201).json({
+    order: publicOrderView(finalized.order, store, deliveryEstimate),
+    trackingToken: finalized.order.trackingToken,
+    ticketId: finalized.order.ticketId,
+    deliveryFeeCents,
+    deliveryEstimate,
+    receiptNumber: finalized.order.receiptNumber,
+    message: "Demo payment accepted — kitchen notified",
+  });
+});
+
+publicOrderingRouter.post("/stores/:slug/orders/:token/confirm", publicOrderLimiter, async (req, res) => {
+  const store = await resolveStore(String(req.params.slug));
+  if (!store) return res.status(404).json({ error: "Store not found" });
+  const token = String(req.params.token);
+  const body = z.object({ sessionId: z.string().min(4).optional() }).parse(req.body ?? {});
+
+  const order = await prisma.onlineOrder.findFirst({
+    where: { storeId: store.id, trackingToken: token },
+    include: { lines: true },
+  });
+  if (!order) return res.status(404).json({ error: "Order not found" });
+
+  const settings = await readOrderingSettings(store.id);
+  const deliveryEstimate = estimateLabel(settings, order.fulfillment as "pickup");
+
+  if (order.status !== "awaiting_payment" && order.ticketId) {
+    return res.json({
+      ok: true,
+      alreadyConfirmed: true,
+      order: publicOrderView(order, store, deliveryEstimate),
+      trackingToken: order.trackingToken,
+      receiptNumber: order.receiptNumber,
+    });
+  }
+
+  const sessionId = body.sessionId?.trim() || order.stripeSessionId || "";
+  if (!sessionId || (order.stripeSessionId && sessionId !== order.stripeSessionId)) {
+    return res.status(400).json({ error: "Payment session mismatch." });
+  }
+  const stripeSecret = await resolveStripeSecretKey(store.id);
+  if (!stripeSecret) {
+    return res.status(503).json({ error: "Stripe isn't configured for this shop." });
+  }
+
+  try {
+    const session = await fetchStripeCheckoutSession(sessionId, stripeSecret);
+    if (session.paymentStatus !== "paid") {
+      return res.status(402).json({ error: "Card payment hasn't completed yet." });
+    }
+    if (session.amountTotal !== null && session.amountTotal !== order.totalCents) {
+      return res.status(400).json({ error: "Paid amount does not match order total." });
+    }
+    const finalized = await finalizePaidOnlineOrder(order.id, {
+      brand: session.cardBrand,
+      last4: session.cardLast4,
+    });
+    return res.json({
+      ok: true,
+      order: publicOrderView(finalized.order, store, deliveryEstimate),
+      trackingToken: finalized.order.trackingToken,
+      receiptNumber: finalized.order.receiptNumber,
+    });
+  } catch (e) {
+    return res.status(400).json({ error: e instanceof Error ? e.message : "Could not verify payment." });
+  }
+});
+
+export async function finalizeOnlineOrderFromStripeSession(sessionId: string) {
+  const order = await prisma.onlineOrder.findFirst({
+    where: { stripeSessionId: sessionId },
+    select: { id: true, storeId: true, status: true, totalCents: true },
+  });
+  if (!order || order.status !== "awaiting_payment") return null;
+  const stripeSecret = await resolveStripeSecretKey(order.storeId);
+  if (!stripeSecret) return null;
+  const session = await fetchStripeCheckoutSession(sessionId, stripeSecret);
+  if (session.paymentStatus !== "paid") return null;
+  if (session.amountTotal !== null && session.amountTotal !== order.totalCents) return null;
+  return finalizePaidOnlineOrder(order.id, {
+    brand: session.cardBrand,
+    last4: session.cardLast4,
+  });
+}
+
+async function finalizePaidOnlineOrder(orderId: string, card: { brand: string; last4: string }) {
+  const claimed = await prisma.onlineOrder.updateMany({
+    where: { id: orderId, status: "awaiting_payment" },
+    data: { status: "pending" },
+  });
+  const order = await prisma.onlineOrder.findUniqueOrThrow({
+    where: { id: orderId },
+    include: { lines: true, store: true },
+  });
+  if (claimed.count === 0) {
+    return { alreadyFinalized: true as const, order };
+  }
+
+  const employee = await attributionEmployee(order.storeId);
+  const cardType =
+    (await prisma.paymentType.findFirst({
+      where: { storeId: order.storeId, type: "card", enabled: true },
+    })) ??
+    (await prisma.paymentType.findFirst({
+      where: { storeId: order.storeId, type: "card" },
+    }));
+  const register =
+    (await prisma.register.findFirst({ where: { storeId: order.storeId, name: { contains: "Front" } } })) ??
+    (await prisma.register.findFirst({ where: { storeId: order.storeId } }));
+  if (!employee || !cardType || !register) {
+    throw new Error("Store till configuration incomplete for finalizing order");
+  }
+
+  const settings = await readOrderingSettings(order.storeId);
+  const deliveryEstimate = estimateLabel(settings, order.fulfillment as "pickup");
+  const ticketNote = [
+    order.fulfillment === "delivery" ? "DELIVERY" : order.fulfillment,
+    order.customerName,
+    order.customerPhone,
+    order.deliveryAddress,
+    order.note,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+
+  const saleCount = await prisma.sale.count({ where: { storeId: order.storeId } });
+  const receiptNumber = `CT-${10000 + saleCount + 1}`;
+
+  const ticket = await prisma.ticket.create({
+    data: {
+      storeId: order.storeId,
+      registerId: register.id,
+      name: `Online ${order.orderNumber}`,
+      status: "paid",
+      source: "online",
+      kitchenStatus: "queued",
+      note: [ticketNote, `PAID ${card.brand} •••• ${card.last4}`, receiptNumber].filter(Boolean).join(" · "),
+      lines: {
+        create: order.lines.map((l) => ({
+          variantId: l.variantId,
+          name: l.name,
+          quantity: l.quantity,
+          unitPriceCents: l.unitPriceCents,
+          modifiersJson: l.modifiersJson,
+          note: l.note,
+        })),
+      },
+    },
+  });
+
   const kitchenText = [
-    `KITCHEN · ${orderNumber}`,
-    body.fulfillment === "delivery" ? ">>> DELIVERY <<<" : body.fulfillment.toUpperCase(),
-    body.customerName,
-    body.customerPhone || null,
-    body.fulfillment === "delivery" && deliveryAddressLine ? `Addr: ${deliveryAddressLine}` : null,
-    body.fulfillment === "delivery" ? `Ready in ${deliveryEstimate}` : null,
+    `KITCHEN · ${order.orderNumber}`,
+    order.fulfillment === "delivery" ? ">>> DELIVERY <<<" : order.fulfillment.toUpperCase(),
+    order.customerName,
+    order.customerPhone || null,
+    order.fulfillment === "delivery" && order.deliveryAddress ? `Addr: ${order.deliveryAddress}` : null,
+    order.fulfillment === "delivery" ? `Ready in ${deliveryEstimate}` : null,
     `PAID ${card.brand} •••• ${card.last4}`,
     "----",
-    ...resolvedLines.map((l) => {
+    ...order.lines.map((l) => {
       let extra = "";
       try {
         const lines = receiptModifierLines(
@@ -454,19 +674,19 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       }
       return `${l.quantity} x ${l.name}${extra}`;
     }),
-    orderNote ? `Note: ${orderNote}` : null,
+    order.note ? `Note: ${order.note}` : null,
   ]
     .filter(Boolean)
     .join("\n");
   const encoder = new TextEncoder();
   const payload = encoder.encode(`\x1b\x40${kitchenText}\n\n\x1d\x56\x01`);
   const printer = await prisma.printerDevice.findFirst({
-    where: { storeId: store.id, enabled: true },
+    where: { storeId: order.storeId, enabled: true },
     orderBy: { isDefault: "desc" },
   });
   await prisma.printJob.create({
     data: {
-      storeId: store.id,
+      storeId: order.storeId,
       printerId: printer?.id,
       type: "kitchen",
       status: "queued",
@@ -476,10 +696,8 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     },
   });
 
-  const saleCount = await prisma.sale.count({ where: { storeId: store.id } });
-  const receiptNumber = `CT-${10000 + saleCount + 1}`;
   const openShift = await prisma.shift.findFirst({
-    where: { storeId: store.id, registerId: register.id, status: "open" },
+    where: { storeId: order.storeId, registerId: register.id, status: "open" },
   });
   const saleLines: {
     variantId?: string;
@@ -488,7 +706,7 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     unitPriceCents: number;
     totalCents: number;
     modifiersJson: string;
-  }[] = resolvedLines.map((line) => {
+  }[] = order.lines.map((line) => {
     const mods = JSON.parse(line.modifiersJson || "[]") as { priceCents?: number }[];
     const modSum = mods.reduce((sum, mod) => sum + (mod.priceCents ?? 0), 0);
     return {
@@ -500,12 +718,12 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
       modifiersJson: line.modifiersJson,
     };
   });
-  if (deliveryFeeCents > 0) {
+  if (order.deliveryFeeCents > 0) {
     saleLines.push({
       name: "Delivery",
       quantity: 1,
-      unitPriceCents: deliveryFeeCents,
-      totalCents: deliveryFeeCents,
+      unitPriceCents: order.deliveryFeeCents,
+      totalCents: order.deliveryFeeCents,
       modifiersJson: "[]",
     });
   }
@@ -513,28 +731,28 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
   await prisma.sale.create({
     data: {
       receiptNumber,
-      storeId: store.id,
+      storeId: order.storeId,
       registerId: register.id,
       employeeId: employee.id,
       shiftId: openShift?.id,
       status: "completed",
-      subtotalCents: subtotal,
-      taxCents,
-      totalCents,
-      paidCents: totalCents,
-      note: `Online ${orderNumber}`,
+      subtotalCents: order.subtotalCents,
+      taxCents: order.taxCents,
+      totalCents: order.totalCents,
+      paidCents: order.totalCents,
+      note: `Online ${order.orderNumber}`,
       lines: { create: saleLines },
       payments: {
         create: {
           paymentTypeId: cardType.id,
           paymentTypeName: cardType.name,
-          amountCents: totalCents,
+          amountCents: order.totalCents,
         },
       },
     },
   });
 
-  for (const line of resolvedLines) {
+  for (const line of order.lines) {
     const variant = await prisma.variant.findUnique({
       where: { id: line.variantId },
       include: { item: { include: { kitComponents: true } } },
@@ -542,36 +760,338 @@ publicOrderingRouter.post("/stores/:slug/orders", async (req, res) => {
     if (!variant) continue;
     if (variant.item.isComposite) {
       for (const component of variant.item.kitComponents) {
-        await sellStock(store.id, component.componentVarId, -component.quantity * line.quantity, receiptNumber, employee.id);
+        await sellStock(order.storeId, component.componentVarId, -component.quantity * line.quantity, receiptNumber, employee.id);
       }
     } else if (variant.trackStock) {
-      await sellStock(store.id, variant.id, -line.quantity, receiptNumber, employee.id);
+      await sellStock(order.storeId, variant.id, -line.quantity, receiptNumber, employee.id);
     }
   }
 
   const paidOrder = await prisma.onlineOrder.update({
     where: { id: order.id },
-    data: { cardBrand: card.brand, cardLast4: card.last4, receiptNumber },
+    data: {
+      ticketId: ticket.id,
+      cardBrand: card.brand,
+      cardLast4: card.last4,
+      receiptNumber,
+    },
     include: { lines: true },
   });
-  await prisma.ticket.update({
-    where: { id: ticket.id },
-    data: {
-      status: "paid",
-      note: [ticket.note, `PAID ${card.brand} •••• ${card.last4}`, receiptNumber].filter(Boolean).join(" · "),
+  return { alreadyFinalized: false as const, order: paidOrder };
+}
+
+async function loadDealSourceCatalog(storeId: string) {
+  const names = BOGO_STYLES.map((s) => s.sourceName);
+  return prisma.item.findMany({
+    where: { storeId, name: { in: names } },
+    include: {
+      modifierGroups: {
+        orderBy: [{ sortOrder: "asc" }, { id: "asc" }],
+        include: {
+          modifiers: { where: { active: true }, orderBy: [{ sortOrder: "asc" }, { id: "asc" }] },
+        },
+      },
     },
   });
+}
 
-  res.status(201).json({
-    order: publicOrderView(paidOrder, store, deliveryEstimate),
-    trackingToken: paidOrder.trackingToken,
-    ticketId: ticket.id,
-    deliveryFeeCents,
-    deliveryEstimate,
-    receiptNumber,
-    message: "Card payment accepted — kitchen notified",
-  });
-});
+type ModInput = { id?: string; name: string; priceCents?: number; groupName?: string };
+type CatalogGroupRow = {
+  id: string;
+  name: string;
+  minSelect: number;
+  maxSelect: number;
+  freeSelect: number;
+  sortOrder: number;
+  modifiers: { id: string; name: string; priceCents: number; sortOrder: number; groupId: string }[];
+};
+
+function resolveStandardLineModifiers(
+  item: { name: string; modifierGroups: CatalogGroupRow[] },
+  submitted: ModInput[]
+): { mods: { name: string; priceCents: number; groupName?: string }[] } | { error: string } {
+  const selectedByGroup: Record<string, { id: string; name: string }[]> = {};
+  const matched: {
+    id: string;
+    name: string;
+    groupId: string;
+    catalogGroupName: string;
+    ticketGroupName: string;
+    groupOrder: number;
+    optionOrder: number;
+    sideTagged: boolean;
+  }[] = [];
+
+  for (const m of submitted) {
+    let foundGroup: CatalogGroupRow | undefined;
+    let foundMod: CatalogGroupRow["modifiers"][number] | undefined;
+
+    if (m.id) {
+      for (const g of item.modifierGroups) {
+        const hit = g.modifiers.find((opt) => opt.id === m.id);
+        if (hit) {
+          foundGroup = g;
+          foundMod = hit;
+          break;
+        }
+      }
+    }
+    if (!foundMod) {
+      const wantGroup = m.groupName?.trim().toLowerCase();
+      const orderedGroups = wantGroup
+        ? [...item.modifierGroups].sort(
+            (a, b) => (a.name.toLowerCase() === wantGroup ? 0 : 1) - (b.name.toLowerCase() === wantGroup ? 0 : 1)
+          )
+        : item.modifierGroups;
+      for (const g of orderedGroups) {
+        const hit = g.modifiers.find((opt) => opt.name.trim().toLowerCase() === m.name.trim().toLowerCase());
+        if (hit) {
+          foundGroup = g;
+          foundMod = hit;
+          break;
+        }
+      }
+    }
+    if (!foundGroup || !foundMod) {
+      return { error: `"${m.name}" isn't available for ${item.name} any more.` };
+    }
+
+    const submittedGroup = m.groupName?.trim() || "";
+    const sideTagged =
+      isHalfAndHalfWizardItem(item.name) &&
+      Boolean(
+        halfAndHalfRemoveTicketSideFromGroupName(submittedGroup) ||
+          halfAndHalfExtrasTicketSideFromGroupName(submittedGroup) ||
+          /\((LEFT|RIGHT) half\)\s*$/i.test(submittedGroup) ||
+          /^(Base|Sauce|Left half|Right half)\b/i.test(submittedGroup)
+      );
+
+    (selectedByGroup[foundGroup.id] ??= []).push({ id: foundMod.id, name: foundMod.name });
+    matched.push({
+      id: foundMod.id,
+      name: foundMod.name,
+      groupId: foundGroup.id,
+      catalogGroupName: foundGroup.name,
+      ticketGroupName: sideTagged ? submittedGroup : foundGroup.name,
+      groupOrder: foundGroup.sortOrder,
+      optionOrder: foundMod.sortOrder,
+      sideTagged,
+    });
+  }
+
+  const visible = visiblePizzaModifierGroups(item.name, item.modifierGroups, selectedByGroup);
+  const visibleIds = new Set(visible.map((g) => g.id));
+  for (const m of matched) {
+    if (!visibleIds.has(m.groupId)) {
+      return { error: `"${m.name}" doesn't match the selected size for ${item.name}.` };
+    }
+  }
+
+  if (isHalfAndHalfWizardItem(item.name)) {
+    const sizeGroup = item.modifierGroups.find((g) => g.name.trim().toLowerCase() === "size");
+    if (sizeGroup && sizeGroup.minSelect > 0 && (selectedByGroup[sizeGroup.id]?.length ?? 0) < sizeGroup.minSelect) {
+      return { error: `Choose a size for ${item.name}.` };
+    }
+    const baseGroups = visible.filter((g) => halfAndHalfWizardStepForGroup(g.name) === "base");
+    if (baseGroups.length && baseGroups.every((g) => (selectedByGroup[g.id]?.length ?? 0) === 0)) {
+      return { error: `Choose a pizza base for ${item.name}.` };
+    }
+    const sauceGroups = visible.filter((g) => halfAndHalfWizardStepForGroup(g.name) === "sauce");
+    if (sauceGroups.length && sauceGroups.every((g) => (selectedByGroup[g.id]?.length ?? 0) === 0)) {
+      return { error: `Choose a pizza sauce for ${item.name}.` };
+    }
+    const halvesGroups = visible.filter((g) => halfAndHalfWizardStepForGroup(g.name) === "halves");
+    if (halvesGroups.length) {
+      const leftPick = halvesGroups.some((g) => /\bleft\b/i.test(g.name) && (selectedByGroup[g.id]?.length ?? 0) > 0);
+      const rightPick = halvesGroups.some((g) => /\bright\b/i.test(g.name) && (selectedByGroup[g.id]?.length ?? 0) > 0);
+      if (!leftPick || !rightPick) {
+        return { error: `Choose both halves for ${item.name}.` };
+      }
+    }
+  } else {
+    for (const g of visible) {
+      const count = selectedByGroup[g.id]?.length ?? 0;
+      if (count < g.minSelect) {
+        return { error: `Please complete required options (${g.name}) for ${item.name}.` };
+      }
+      if (g.maxSelect > 0 && count > g.maxSelect) {
+        return { error: `Too many options selected for ${g.name} on ${item.name}.` };
+      }
+    }
+  }
+
+  matched.sort((a, b) => a.groupOrder - b.groupOrder || a.groupId.localeCompare(b.groupId) || a.optionOrder - b.optionOrder);
+  const priced = priceModifierPicks(
+    item.name,
+    item.modifierGroups,
+    matched.map((mod) => ({
+      modifierId: mod.id,
+      name: mod.name,
+      groupId: mod.groupId,
+      groupName: mod.ticketGroupName,
+    }))
+  );
+
+  if (isHalfAndHalfWizardItem(item.name) && matched.some((m) => !m.sideTagged)) {
+    return {
+      mods: prepareHalfAndHalfLineModifiers(
+        item.name,
+        priced.map((p) => ({ name: p.name, priceCents: p.priceCents, groupName: p.groupName }))
+      ).mods,
+    };
+  }
+  return {
+    mods: priced.map((p) => ({ name: p.name, priceCents: p.priceCents, groupName: p.groupName })),
+  };
+}
+
+function resolveDealLineModifiers(
+  dealItemName: string,
+  submitted: ModInput[],
+  catalog: Awaited<ReturnType<typeof loadDealSourceCatalog>>
+): { mods: { name: string; priceCents: number; groupName?: string }[] } | { error: string } {
+  const inches = dealPizzaInches(dealItemName);
+  if (!inches) return { error: `Unknown deal item ${dealItemName}.` };
+  const slots = dealPizzaSlots(dealItemName);
+  const perSlot: [ModInput[], ModInput[]] = [[], []];
+  for (const m of submitted) {
+    const slot = slots === 2 && /^second\s*·/i.test(m.groupName?.trim() || "") ? 1 : 0;
+    perSlot[slot].push(m);
+  }
+
+  const allMods: { name: string; priceCents: number; groupName?: string }[] = [];
+  const defaultSource = catalog.find((item) => item.name === "Pizza — Single") ?? catalog[0];
+
+  for (let slot = 0; slot < slots; slot++) {
+    const slotInputs = perSlot[slot];
+    const matchedByItem: {
+      sourceItem: (typeof catalog)[number];
+      group: CatalogGroupRow;
+      mod: CatalogGroupRow["modifiers"][number];
+      submittedGroupName?: string;
+    }[] = [];
+
+    for (const m of slotInputs) {
+      let hit: (typeof matchedByItem)[number] | undefined;
+      if (m.id) {
+        for (const source of catalog) {
+          for (const g of source.modifierGroups) {
+            if (g.name.trim().toLowerCase() === "size") continue;
+            const gInch = modifierGroupInchSize(g.name);
+            if (gInch !== null && gInch !== inches) continue;
+            const mod = g.modifiers.find((opt) => opt.id === m.id);
+            if (mod) {
+              hit = { sourceItem: source, group: g, mod, submittedGroupName: m.groupName };
+              break;
+            }
+          }
+          if (hit) break;
+        }
+      }
+      if (!hit && defaultSource) {
+        for (const source of [defaultSource, ...catalog.filter((c) => c.id !== defaultSource.id)]) {
+          for (const g of source.modifierGroups) {
+            if (g.name.trim().toLowerCase() === "size") continue;
+            const gInch = modifierGroupInchSize(g.name);
+            if (gInch !== null && gInch !== inches) continue;
+            const mod = g.modifiers.find((opt) => opt.name.trim().toLowerCase() === m.name.trim().toLowerCase());
+            if (mod) {
+              hit = { sourceItem: source, group: g, mod, submittedGroupName: m.groupName };
+              break;
+            }
+          }
+          if (hit) break;
+        }
+      }
+      if (!hit) {
+        return { error: `"${m.name}" isn't available for ${dealItemName} any more.` };
+      }
+      matchedByItem.push(hit);
+    }
+
+    const sourceItem = matchedByItem[0]?.sourceItem ?? defaultSource;
+    if (!sourceItem) {
+      return { error: `${dealItemName} options aren't configured for this shop.` };
+    }
+    if (matchedByItem.some((x) => x.sourceItem.id !== sourceItem.id)) {
+      return { error: `Mixed pizza styles in one slot on ${dealItemName}.` };
+    }
+
+    const selectedByGroup: Record<string, { id: string; name: string }[]> = {};
+    for (const x of matchedByItem) {
+      (selectedByGroup[x.group.id] ??= []).push({ id: x.mod.id, name: x.mod.name });
+    }
+
+    const visible = bogoVisibleGroups(sourceItem, inches);
+    const visibleIds = new Set(visible.map((g) => g.id));
+    if (matchedByItem.some((x) => !visibleIds.has(x.group.id))) {
+      return { error: `Invalid option for ${inches}" pizza in ${dealItemName}.` };
+    }
+
+    if (isHalfAndHalfWizardItem(sourceItem.name)) {
+      const baseGroups = visible.filter((g) => halfAndHalfWizardStepForGroup(g.name) === "base");
+      if (baseGroups.length && baseGroups.every((g) => (selectedByGroup[g.id]?.length ?? 0) === 0)) {
+        return { error: `Choose a pizza base for ${dealItemName}.` };
+      }
+      const sauceGroups = visible.filter((g) => halfAndHalfWizardStepForGroup(g.name) === "sauce");
+      if (sauceGroups.length && sauceGroups.every((g) => (selectedByGroup[g.id]?.length ?? 0) === 0)) {
+        return { error: `Choose a pizza sauce for ${dealItemName}.` };
+      }
+      const halvesGroups = visible.filter((g) => halfAndHalfWizardStepForGroup(g.name) === "halves");
+      if (halvesGroups.length) {
+        const leftPick = halvesGroups.some((g) => /\bleft\b/i.test(g.name) && (selectedByGroup[g.id]?.length ?? 0) > 0);
+        const rightPick = halvesGroups.some((g) => /\bright\b/i.test(g.name) && (selectedByGroup[g.id]?.length ?? 0) > 0);
+        if (!leftPick || !rightPick) {
+          return { error: `Choose both halves for ${dealItemName}.` };
+        }
+      }
+    } else {
+      for (const g of visible) {
+        const count = selectedByGroup[g.id]?.length ?? 0;
+        if (count < g.minSelect) {
+          return { error: `Please complete required pizza options (${g.name}) for ${dealItemName}.` };
+        }
+        if (g.maxSelect > 0 && count > g.maxSelect) {
+          return { error: `Too many options selected for ${g.name} on ${dealItemName}.` };
+        }
+      }
+    }
+
+    const sized = sizeModifier(sourceItem.modifierGroups, inches);
+    const slotPicks: { modifierId?: string; name: string; groupId?: string; groupName?: string }[] = [];
+    if (sized) {
+      slotPicks.push({
+        modifierId: sized.modifier.id,
+        name: sized.modifier.name,
+        groupId: sized.group.id,
+        groupName: sized.group.name,
+      });
+    }
+    const slotPrefix = slot === 0 ? "First" : "Second";
+    for (const x of matchedByItem) {
+      const rawGroup = x.submittedGroupName?.trim() || x.group.name;
+      const ticketGroup =
+        slots === 2 && !/^(first|second)\s*·/i.test(rawGroup)
+          ? `${slotPrefix} · ${rawGroup}`
+          : rawGroup;
+      slotPicks.push({
+        modifierId: x.mod.id,
+        name: x.mod.name,
+        groupId: x.group.id,
+        groupName: ticketGroup,
+      });
+    }
+
+    const priced = priceModifierPicks(sourceItem.name, sourceItem.modifierGroups, slotPicks).filter(
+      (p) => (p.groupName ?? "").trim().toLowerCase() !== "size"
+    );
+    for (const p of priced) {
+      allMods.push({ name: p.name, priceCents: p.priceCents, groupName: p.groupName });
+    }
+  }
+
+  return { mods: allMods };
+}
 
 type OrderWithLines = Awaited<ReturnType<typeof prisma.onlineOrder.findFirstOrThrow<{ include: { lines: true } }>>>;
 

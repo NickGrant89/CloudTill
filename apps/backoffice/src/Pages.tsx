@@ -38,10 +38,12 @@ export function Pages({
   page,
   onNavigate,
   planFeatures = [],
+  isDemo = false,
 }: {
   page: PageId;
   onNavigate?: (page: PageId) => void;
   planFeatures?: string[];
+  isDemo?: boolean;
 }) {
   const multiStore = planFeatures.includes("multi_store");
   switch (page) {
@@ -82,7 +84,7 @@ export function Pages({
     case "eod":
       return <EodPage />;
     case "settings":
-      return <SettingsPage />;
+      return <SettingsPage isDemo={isDemo} />;
   }
 }
 
@@ -3523,7 +3525,7 @@ const BILLING_STATUS_LABEL: Record<string, string> = {
   canceled: "cancelled",
 };
 
-function SettingsPage() {
+function SettingsPage({ isDemo = false }: { isDemo?: boolean }) {
   const [settings, setSettings] = useState<{
     store: StoreDetails;
     orderingHost: string;
@@ -4034,8 +4036,8 @@ function SettingsPage() {
           </div>
           <p style={{ color: "var(--muted)", fontSize: "0.88rem", marginTop: 0 }}>
             Saved for this business and used when a pay link is texted. {"{store}"}, {"{amount}"}, {"{name}"} and{" "}
-            {"{link}"} are filled in for each customer. The pay link is included even if {"{link}"} is left out. Card
-            payments and texting stay set up for the shop — nothing to paste here.
+            {"{link}"} are filled in for each customer. The pay link is included even if {"{link}"} is left out. Store
+            card payments are configured in the Stripe section above.
           </p>
           <p style={{ fontSize: "0.88rem", whiteSpace: "pre-wrap" }}>
             <strong>Example. </strong>
@@ -4228,35 +4230,37 @@ function SettingsPage() {
         {backupMsg && <p className="badge" style={{ marginTop: 10 }}>{backupMsg}</p>}
       </div>
 
-      <div className="panel-box">
-        <h3>Pilot tools</h3>
-        <p style={{ color: "var(--muted)", marginTop: 0 }}>Reset demo data or check API health.</p>
-        <div className="toolbar">
-          <button
-            type="button"
-            className="secondary"
-            onClick={() =>
-              void api<{ ok: boolean }>("/health")
-                .then((h) => setPilotMsg(`Health OK · ${JSON.stringify(h)}`))
-                .catch((e) => setPilotMsg(e instanceof Error ? e.message : "Health failed"))
-            }
-          >
-            Check health
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              if (!confirm("Wipe and reseed the demo database?")) return;
-              void api<{ message: string }>("/extras/demo-reset", { method: "POST", body: "{}" })
-                .then((r) => setPilotMsg(r.message))
-                .catch((e) => setPilotMsg(e instanceof Error ? e.message : "Reset failed"));
-            }}
-          >
-            Demo reset
-          </button>
+      {isDemo && (
+        <div className="panel-box">
+          <h3>Demo tools</h3>
+          <p style={{ color: "var(--muted)", marginTop: 0 }}>Reset demo data or check API health.</p>
+          <div className="toolbar">
+            <button
+              type="button"
+              className="secondary"
+              onClick={() =>
+                void api<{ ok: boolean; version?: string }>("/health")
+                  .then((h) => setPilotMsg(`API healthy${h.version ? ` (v${h.version})` : ""}`))
+                  .catch((e) => setPilotMsg(e instanceof Error ? e.message : "Health failed"))
+              }
+            >
+              Check health
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (!confirm("Wipe and reseed the demo database?")) return;
+                void api<{ message: string }>("/extras/demo-reset", { method: "POST", body: "{}" })
+                  .then((r) => setPilotMsg(r.message))
+                  .catch((e) => setPilotMsg(e instanceof Error ? e.message : "Reset failed"));
+              }}
+            >
+              Demo reset
+            </button>
+          </div>
+          {pilotMsg && <p className="badge" style={{ marginTop: 10 }}>{pilotMsg}</p>}
         </div>
-        {pilotMsg && <p className="badge" style={{ marginTop: 10 }}>{pilotMsg}</p>}
-      </div>
+      )}
 
       <form
         className="panel-box"

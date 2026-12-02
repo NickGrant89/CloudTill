@@ -9,7 +9,18 @@ backupRouter.use(requireAuth);
 const BACKUP_KIND = "purepos-store-backup";
 const BACKUP_VERSION = 1;
 
-async function buildStoreBackup(storeId: string) {
+function isSensitiveSettingKey(key: string): boolean {
+  const k = key.trim().toLowerCase();
+  return (
+    k === "payments.stripe.secretkey" ||
+    k === "delivery.webhooksecret" ||
+    k.endsWith(".clientsecret") ||
+    k.endsWith(".secretkey") ||
+    k.startsWith("billing.licensekey")
+  );
+}
+
+export async function buildStoreBackup(storeId: string) {
   const store = await prisma.store.findUniqueOrThrow({ where: { id: storeId } });
   const [
     registers,
@@ -17,7 +28,7 @@ async function buildStoreBackup(storeId: string) {
     items,
     taxes,
     paymentTypes,
-    settings,
+    rawSettings,
     inventoryLevels,
     customers,
     employees,
@@ -48,7 +59,6 @@ async function buildStoreBackup(storeId: string) {
         email: true,
         name: true,
         role: true,
-        pinHash: true,
         active: true,
         createdAt: true,
       },
@@ -61,13 +71,15 @@ async function buildStoreBackup(storeId: string) {
     prisma.sale.count({ where: { storeId } }),
   ]);
 
+  const settings = rawSettings.filter((s) => !isSensitiveSettingKey(s.key));
+
   return {
     kind: BACKUP_KIND,
     version: BACKUP_VERSION,
     exportedAt: new Date().toISOString(),
     product: "PurePOS",
     note:
-      "Store backup for till/catalog restore. Unsynced offline till queues are separate — use till Export while Sync shows a count.",
+      "Store backup for your menu, settings, and customer list. Unsynced offline till queues are separate — use till Export while Sync shows a count.",
     store: {
       id: store.id,
       slug: store.slug,
@@ -98,7 +110,7 @@ async function buildStoreBackup(storeId: string) {
   };
 }
 
-backupRouter.get("/backup", requireRole("owner", "manager"), async (req: AuthedRequest, res) => {
+backupRouter.get("/backup", requireRole("owner"), async (req: AuthedRequest, res) => {
   const backup = await buildStoreBackup(req.user!.storeId);
   const filename = `purepos-backup-${backup.store.slug}-${backup.exportedAt.slice(0, 10)}.json`;
   res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -295,7 +307,7 @@ backupRouter.post("/restore", requireRole("owner"), async (req: AuthedRequest, r
 
   for (const setting of settings) {
     const key = String(setting.key || "");
-    if (!key) continue;
+    if (!key || isSensitiveSettingKey(key)) continue;
     const value = String(setting.value ?? "");
     await prisma.setting.upsert({
       where: { storeId_key: { storeId, key } },

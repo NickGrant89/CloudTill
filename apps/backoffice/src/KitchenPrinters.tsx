@@ -769,7 +769,7 @@ export function PrintersPage() {
       <div className="page-head">
         <div>
           <h2>Printers</h2>
-          <p>Integration layer: mock · network ESC/POS · USB bridge · job queue</p>
+          <p>Receipt &amp; kitchen printers — network ESC/POS, USB printer bridge, and test printer queue</p>
         </div>
         <button type="button" onClick={() => void processQueue()}>
           Process queue
@@ -786,9 +786,9 @@ export function PrintersPage() {
           <div className="field">
             <label>Driver</label>
             <select value={form.driver} onChange={(e) => setForm({ ...form, driver: e.target.value })}>
-              <option value="mock">Mock (demo)</option>
+              <option value="mock">Test printer (demo)</option>
               <option value="network">Network TCP :9100</option>
-              <option value="usb_bridge">USB bridge agent</option>
+              <option value="usb_bridge">USB printer bridge</option>
             </select>
           </div>
           {form.driver === "network" && (
@@ -859,7 +859,7 @@ export function PrintersPage() {
           </table>
         </div>
         <div className="panel-box">
-          <h3>Mock driver log</h3>
+          <h3>Test print log</h3>
           <pre style={{ whiteSpace: "pre-wrap", fontSize: "0.85rem", margin: 0 }}>
             {mockLog.length
               ? mockLog
@@ -868,7 +868,7 @@ export function PrintersPage() {
                   .slice(0, 12)
                   .map((j) => `${j.at} · ${j.type ?? "print"} · ${j.bytes}b · ${j.hexPreview}`)
                   .join("\n")
-              : "No mock prints yet."}
+              : "No test prints yet."}
           </pre>
         </div>
       </div>

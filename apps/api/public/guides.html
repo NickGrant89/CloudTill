@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PurePOS Guides — Setup, Till, Kitchen &amp; Online Ordering</title>
+    <style>
+      :root {
+        --bg: #f6f4ef;
+        --paper: #ffffff;
+        --ink: #17211d;
+        --muted: #5a6560;
+        --line: #e4ded3;
+        --accent: #0f766e;
+        --accent-soft: #e6f4f1;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.6;
+      }
+      .wrap {
+        max-width: 960px;
+        margin: 0 auto;
+        padding: 28px 20px 64px;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding-bottom: 18px;
+        border-bottom: 1px solid var(--line);
+        margin-bottom: 28px;
+      }
+      .brand {
+        font-weight: 800;
+        font-size: 1.15rem;
+        color: var(--ink);
+        text-decoration: none;
+      }
+      nav {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 14px;
+        font-size: 0.92rem;
+      }
+      nav a {
+        color: var(--accent);
+        text-decoration: none;
+        font-weight: 600;
+      }
+      nav a:hover { text-decoration: underline; }
+      h1 {
+        font-size: 2rem;
+        line-height: 1.2;
+        margin: 0 0 8px;
+      }
+      .lede {
+        color: var(--muted);
+        margin: 0 0 24px;
+        font-size: 1.05rem;
+      }
+      .toc {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 28px;
+      }
+      .toc a {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 999px;
+        padding: 6px 14px;
+        color: var(--ink);
+        text-decoration: none;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+      .toc a:hover {
+        border-color: var(--accent);
+        background: var(--accent-soft);
+      }
+      .card {
+        background: var(--paper);
+        border: 1px solid var(--line);
+        border-radius: 16px;
+        padding: 22px 24px;
+        margin-bottom: 18px;
+      }
+      .card h2 {
+        margin: 0 0 10px;
+        font-size: 1.25rem;
+      }
+      .card h3 {
+        margin: 16px 0 6px;
+        font-size: 1rem;
+      }
+      .card ul, .card ol {
+        margin: 8px 0 0;
+        padding-left: 20px;
+      }
+      .card li { margin: 6px 0; }
+      code {
+        background: #f0ece3;
+        padding: 2px 6px;
+        border-radius: 6px;
+        font-size: 0.9em;
+      }
+      .plans {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 12px;
+        margin-top: 12px;
+      }
+      .plan {
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        padding: 14px;
+        background: #fbfaf7;
+      }
+      .plan strong { display: block; font-size: 1.05rem; }
+      .plan .price { color: var(--accent); font-weight: 800; margin: 4px 0 8px; }
+      footer {
+        margin-top: 32px;
+        color: var(--muted);
+        font-size: 0.9rem;
+        text-align: center;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <header>
+        <a class="brand" href="/">PurePOS Guides</a>
+        <nav aria-label="Apps">
+          <a href="/">Home</a>
+          <a href="/pos/">Till</a>
+          <a href="/pos/kitchen">Kitchen screen</a>
+          <a href="/bo/">Back office</a>
+          <a href="/order/">Online ordering</a>
+        </nav>
+      </header>
+
+      <h1>PurePOS User &amp; Setup Guide</h1>
+      <p class="lede">
+        Everything needed to pair an iPad till, run the kitchen screen, take online orders, and configure Stripe payments, printers, and backups.
+      </p>
+
+      <div class="toc">
+        <a href="#plans">1. Plans &amp; trial</a>
+        <a href="#till">2. Till &amp; iPad setup</a>
+        <a href="#kitchen">3. Kitchen screen</a>
+        <a href="#ordering">4. Online ordering &amp; delivery</a>
+        <a href="#payments">5. Stripe &amp; Text-to-Pay</a>
+        <a href="#printers">6. Printers &amp; backups</a>
+      </div>
+
+      <section class="card" id="plans">
+        <h2>1. Plans &amp; 14-day free trial</h2>
+        <p>Every new shop starts with a 14-day trial. Your till and back office never lock you out of past sales.</p>
+        <div class="plans">
+          <div class="plan">
+            <strong>Essential</strong>
+            <div class="price">£19/mo ex VAT</div>
+            Cloud till, offline queue, back office, staff PINs, shifts, and customer loyalty.
+          </div>
+          <div class="plan">
+            <strong>Complete</strong>
+            <div class="price">£35/mo ex VAT</div>
+            Everything in Essential plus online ordering, kitchen screen, delivery areas, and UK delivery app connectors.
+          </div>
+          <div class="plan">
+            <strong>Multi</strong>
+            <div class="price">£59/mo ex VAT</div>
+            Everything in Complete plus multi-branch catalogue, branch stock transfers, and priority onboarding support.
+          </div>
+        </div>
+      </section>
+
+      <section class="card" id="till">
+        <h2>2. Till &amp; iPad Guided Access</h2>
+        <ol>
+          <li>Open <code>/pos/</code> in Safari on your iPad or tablet.</li>
+          <li>Tap <strong>Use my business</strong>, enter your owner or manager email and PIN, and choose which register this tablet represents.</li>
+          <li><strong>Add to Home Screen</strong> in Safari so the till runs full-screen without browser bars.</li>
+          <li>Turn on iPad <strong>Guided Access</strong> (Settings → Accessibility → Guided Access) and triple-click the power button to lock the screen to the till.</li>
+          <li>Open the till once while online so the menu caches locally; if Wi‑Fi drops, new sales queue automatically and sync when connectivity returns.</li>
+        </ol>
+      </section>
+
+      <section class="card" id="kitchen">
+        <h2>3. Kitchen display screen</h2>
+        <ul>
+          <li>Open <code>/pos/kitchen</code> on a kitchen tablet or monitor and sign in with your PIN.</li>
+          <li>Tap <strong>Start kitchen screen</strong> to enable chime alerts and keep the display awake.</li>
+          <li>Use <strong>Prep</strong> in the top bar to adjust prep time or pause online ordering during rushes, and <strong>Sold out</strong> to hide out-of-stock items immediately.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="ordering">
+        <h2>4. Online ordering &amp; delivery postcodes</h2>
+        <ul>
+          <li>Your shop’s online menu lives at <code>/order/&lt;your-shop-slug&gt;</code> (for example <code>/order/g-a</code>).</li>
+          <li>Configure Collection, Eat in, and Delivery toggles, prep times, logo/banner, and postcode delivery areas in <strong>Back office → Kitchen / delivery</strong>.</li>
+          <li>Delivery customers enter their postcode before browsing so out-of-area orders are caught early and the correct delivery fee applies automatically.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="payments">
+        <h2>5. Stripe card payments &amp; Text-to-Pay</h2>
+        <ul>
+          <li>Go to <strong>Back office → Settings → Payments</strong> and paste your Stripe Publishable Key (<code>pk_live_…</code>) and Secret Key (<code>sk_live_…</code>).</li>
+          <li>Online orders redirect customers to Stripe Checkout and only create kitchen tickets after Stripe confirms payment.</li>
+          <li>Text-to-Pay links (for phone orders) also use Stripe Checkout and can be SMS’d directly when Twilio is configured for your shop.</li>
+          <li>If you use a standalone card reader at the counter (SumUp, Zettle, Square, Dojo), select <strong>Card</strong> on the till pay screen after taking payment on your terminal.</li>
+        </ul>
+      </section>
+
+      <section class="card" id="printers">
+        <h2>6. Printers &amp; store backups</h2>
+        <ul>
+          <li>Add thermal printers under <strong>Back office → Printers</strong> using <strong>Network TCP :9100</strong> (static LAN IP) or the <strong>USB printer bridge</strong>.</li>
+          <li>Store owners can export a JSON catalogue &amp; settings backup (without staff PIN hashes or API keys) anytime under <strong>Back office → Settings → Backups</strong>.</li>
+        </ul>
+      </section>
+
+      <footer>
+        PurePOS UK · <a href="/">purepos.co.uk</a> · Support: hello@purepos.co.uk
+      </footer>
+    </div>
+  </body>
+</html>

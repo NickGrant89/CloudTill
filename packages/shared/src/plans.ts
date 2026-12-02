@@ -83,7 +83,7 @@ export const PLANS: PlanDefinition[] = [
       "Multi-store stock transfers",
       "Assign items to branches from Items",
       "Shared catalogue ops across sites",
-      "Priority pilot support",
+      "Priority onboarding support",
     ],
   },
 ];

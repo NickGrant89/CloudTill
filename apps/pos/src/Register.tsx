@@ -1,4 +1,5 @@
 import {
+  consolidatedPizzaFromPriceCents,
   isBogoDealItem,
   isDealPizzaItem,
   displayModifierGroupLabel,
@@ -23,6 +24,7 @@ import {
   priceModifierPicks,
   receiptModifierLines,
   buildTillMenuSections,
+  sortDealOrSpecialModifierGroups,
   sortItemGroups,
   sortTillFavoriteItems,
   sortTillMenuItems,
@@ -756,7 +758,10 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
 
   function openModifierMenu(item: Item) {
     const initial: Record<string, Modifier[]> = {};
-    const groups = visiblePizzaModifierGroups(item.name, item.modifierGroups, initial);
+    const groups = sortDealOrSpecialModifierGroups(
+      item.name,
+      visiblePizzaModifierGroups(item.name, item.modifierGroups, initial)
+    );
     for (const group of groups) {
       if (isHalfAndHalfWizardItem(item.name)) {
         if (isHalfAndHalfRemoveGroup(group.name)) {
@@ -1945,14 +1950,19 @@ export function Register({ user, store, registers, registerId, onLogout }: Props
       >
         <span className="name">{item.name}</span>
         <span className="price">
-          {isConsolidatedPizzaItem(item.name) ? `from ${money(800)}` : money(item.variants[0]?.priceCents ?? 0)}
+          {isConsolidatedPizzaItem(item.name)
+            ? `from ${money(consolidatedPizzaFromPriceCents(item) || 800)}`
+            : money(item.variants[0]?.priceCents ?? 0)}
         </span>
       </button>
     );
   }
   const visibleModifierGroups = useMemo(() => {
     if (!modifierItem) return [];
-    return visiblePizzaModifierGroups(modifierItem.name, modifierItem.modifierGroups, selectedMods);
+    return sortDealOrSpecialModifierGroups(
+      modifierItem.name,
+      visiblePizzaModifierGroups(modifierItem.name, modifierItem.modifierGroups, selectedMods)
+    );
   }, [modifierItem, selectedMods]);
   const activeModGroup =
     visibleModifierGroups.find((group) => group.id === modifierGroupId) ?? visibleModifierGroups[0];

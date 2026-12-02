@@ -1,4 +1,5 @@
 import {
+  consolidatedPizzaFromPriceCents,
   HALF_AND_HALF_WIZARD_STEPS,
   halfAndHalfColumnGroupsForSide,
   halfAndHalfColumnTailGroupsForSide,
@@ -159,6 +160,7 @@ export function PizzaCustomize(props: {
 
   const extra = pricedMods.reduce((sum, mod) => sum + mod.priceCents, 0);
   const unit = (item.variants[0]?.priceCents ?? 0) + extra;
+  const fromPrice = consolidatedPizzaFromPriceCents(item);
   const sizeInches = pizzaSizeInchesFromSelection(item.modifierGroups, picked);
 
   function choose(group: ModGroup, option: Modifier) {
@@ -403,7 +405,7 @@ export function PizzaCustomize(props: {
           <h2>{item.name}</h2>
           {item.description && <p className="muted">{item.description}</p>}
           <p className="muted">One step at a time — tap a finished step to change it.</p>
-          <p className="price-lg">{money(unit)}</p>
+          <p className="price-lg">{sizeInches || unit > 0 ? money(unit) : fromPrice > 0 ? `from ${money(fromPrice)}` : money(unit)}</p>
         </div>
       </div>
 

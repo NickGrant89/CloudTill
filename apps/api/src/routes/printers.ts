@@ -60,8 +60,12 @@ printersRouter.get("/jobs", async (req: AuthedRequest, res) => {
   res.json(jobs);
 });
 
-printersRouter.get("/mock/log", async (_req, res) => {
-  res.json({ driver: "mock", jobs: getMockDriver().jobs });
+printersRouter.get("/mock/log", async (req: AuthedRequest, res) => {
+  const storeId = req.user!.storeId;
+  res.json({
+    driver: "mock",
+    jobs: getMockDriver().jobs.filter((job) => job.storeId === storeId),
+  });
 });
 
 async function resolvePrinter(storeId: string, printerId?: string) {
@@ -106,10 +110,14 @@ printersRouter.post("/print-receipt", async (req: AuthedRequest, res) => {
     host: printer?.host,
     port: printer?.port,
   });
-  const result = await driver.print(new Uint8Array(bytes), { jobId: job.id, type: "receipt" });
+  const result = await driver.print(new Uint8Array(bytes), {
+    jobId: job.id,
+    type: "receipt",
+    storeId: req.user!.storeId,
+  });
 
   if (body.openDrawer) {
-    await driver.openDrawer?.(drawerKickBytes());
+    await driver.openDrawer?.(drawerKickBytes(), { storeId: req.user!.storeId });
   }
 
   const updated = await prisma.printJob.update({
@@ -158,7 +166,11 @@ printersRouter.post("/print-kitchen", async (req: AuthedRequest, res) => {
     port: printer?.port,
   });
   const bytes = Buffer.from(job.payloadB64, "base64");
-  const result = await driver.print(new Uint8Array(bytes), { jobId: job.id, type: "kitchen" });
+  const result = await driver.print(new Uint8Array(bytes), {
+    jobId: job.id,
+    type: "kitchen",
+    storeId: req.user!.storeId,
+  });
   const updated = await prisma.printJob.update({
     where: { id: job.id },
     data: {
@@ -182,7 +194,11 @@ printersRouter.post("/jobs/:id/retry", owned("printJob"), async (req: AuthedRequ
     host: job.printer?.host,
     port: job.printer?.port,
   });
-  const result = await driver.print(new Uint8Array(bytes), { jobId: job.id, type: job.type });
+  const result = await driver.print(new Uint8Array(bytes), {
+    jobId: job.id,
+    type: job.type,
+    storeId: req.user!.storeId,
+  });
   const updated = await prisma.printJob.update({
     where: { id: job.id },
     data: {
@@ -208,7 +224,11 @@ printersRouter.post("/process-queue", async (req: AuthedRequest, res) => {
       host: job.printer?.host,
       port: job.printer?.port,
     });
-    const result = await driver.print(new Uint8Array(bytes), { jobId: job.id, type: job.type });
+    const result = await driver.print(new Uint8Array(bytes), {
+    jobId: job.id,
+    type: job.type,
+    storeId: req.user!.storeId,
+  });
     const updated = await prisma.printJob.update({
       where: { id: job.id },
       data: {

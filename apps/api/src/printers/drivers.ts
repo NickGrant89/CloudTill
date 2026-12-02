@@ -14,23 +14,24 @@ export interface PrintResult {
 
 export interface PrinterDriver {
   readonly id: string;
-  print(bytes: Uint8Array, meta?: { jobId?: string; type?: string }): Promise<PrintResult>;
-  openDrawer?(bytes: Uint8Array): Promise<PrintResult>;
+  print(bytes: Uint8Array, meta?: { jobId?: string; type?: string; storeId?: string }): Promise<PrintResult>;
+  openDrawer?(bytes: Uint8Array, meta?: { storeId?: string }): Promise<PrintResult>;
 }
 
 export class MockPrinterDriver implements PrinterDriver {
   readonly id = "mock";
-  readonly jobs: { at: string; bytes: number; type?: string; hexPreview: string }[] = [];
+  readonly jobs: { at: string; bytes: number; type?: string; storeId?: string; hexPreview: string }[] = [];
 
-  async print(bytes: Uint8Array, meta?: { jobId?: string; type?: string }): Promise<PrintResult> {
+  async print(bytes: Uint8Array, meta?: { jobId?: string; type?: string; storeId?: string }): Promise<PrintResult> {
     const hexPreview = [...bytes.slice(0, 24)].map((b) => b.toString(16).padStart(2, "0")).join(" ");
     this.jobs.push({
       at: new Date().toISOString(),
       bytes: bytes.length,
       type: meta?.type,
+      storeId: meta?.storeId,
       hexPreview,
     });
-    if (this.jobs.length > 100) this.jobs.shift();
+    if (this.jobs.length > 250) this.jobs.shift();
     return {
       ok: true,
       driver: this.id,
@@ -39,8 +40,8 @@ export class MockPrinterDriver implements PrinterDriver {
     };
   }
 
-  async openDrawer(bytes: Uint8Array): Promise<PrintResult> {
-    return this.print(bytes, { type: "drawer" });
+  async openDrawer(bytes: Uint8Array, meta?: { storeId?: string }): Promise<PrintResult> {
+    return this.print(bytes, { type: "drawer", storeId: meta?.storeId });
   }
 }
 
@@ -51,7 +52,7 @@ export class NetworkPrinterDriver implements PrinterDriver {
     public port: number = 9100
   ) {}
 
-  async print(bytes: Uint8Array, meta?: { jobId?: string; type?: string }): Promise<PrintResult> {
+  async print(bytes: Uint8Array, meta?: { jobId?: string; type?: string; storeId?: string }): Promise<PrintResult> {
     // Soft-fail in demo environments without a real printer: attempt TCP, fall back to mock log.
     try {
       const net = await import("node:net");

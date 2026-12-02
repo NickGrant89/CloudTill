@@ -3,7 +3,11 @@ import jwt from "jsonwebtoken";
 import bcrypt from "bcryptjs";
 import type { Role } from "@cloudtill/shared";
 
-const JWT_SECRET = process.env.JWT_SECRET || "purepos-dev-secret";
+const envSecret = process.env.JWT_SECRET?.trim();
+if (process.env.NODE_ENV === "production" && !envSecret) {
+  throw new Error("JWT_SECRET must be set in production");
+}
+const JWT_SECRET = envSecret || "purepos-dev-secret";
 
 export interface JwtPayload {
   sub: string;

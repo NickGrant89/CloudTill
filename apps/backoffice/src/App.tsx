@@ -17,6 +17,7 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<User | null>(null);
   const [storeName, setStoreName] = useState("");
+  const [isDemoStore, setIsDemoStore] = useState(false);
   const [branches, setBranches] = useState<{ id: string; name: string }[]>([]);
   const [page, setPage] = useState<PageId>("dashboard");
   const [planFeatures, setPlanFeatures] = useState<string[]>([]);
@@ -63,12 +64,13 @@ export function App() {
     }
     api<{
       user: User;
-      store: { name: string };
+      store: { name: string; isDemo?: boolean };
       stores?: { id: string; name: string }[];
     }>("/auth/me")
       .then((d) => {
         setUser(d.user);
         setStoreName(d.store.name);
+        setIsDemoStore(Boolean(d.store.isDemo));
         setBranches(d.stores ?? []);
         return api<{ features: string[] }>("/billing")
           .then((b) => setPlanFeatures(b.features))
@@ -85,7 +87,7 @@ export function App() {
       const data = await api<{
         token: string;
         user: User;
-        store: { name: string };
+        store: { name: string; isDemo?: boolean };
         stores?: { id: string; name: string }[];
       }>("/auth/login", {
         method: "POST",
@@ -94,6 +96,7 @@ export function App() {
       setToken(data.token);
       setUser(data.user);
       setStoreName(data.store.name);
+      setIsDemoStore(Boolean(data.store.isDemo));
       setBranches(data.stores ?? []);
       try {
         const billing = await api<{ features: string[] }>("/billing");
@@ -271,19 +274,29 @@ export function App() {
               {user.name}
               <div style={{ color: "#9aaba1" }}>{user.role}</div>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                setToken(null);
-                setUser(null);
-              }}
-            >
-              Sign out
-            </button>
+            <div style={{ display: "flex", gap: 10, alignItems: "center" }}>
+              <a
+                href="/guides"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "#9aaba1", fontSize: "0.85rem", textDecoration: "none" }}
+              >
+                Guides
+              </a>
+              <button
+                type="button"
+                onClick={() => {
+                  setToken(null);
+                  setUser(null);
+                }}
+              >
+                Sign out
+              </button>
+            </div>
           </div>
         </aside>
         <main className="main" ref={mainRef}>
-          <Pages page={page} onNavigate={setPage} planFeatures={planFeatures} />
+          <Pages page={page} onNavigate={setPage} planFeatures={planFeatures} isDemo={isDemoStore} />
         </main>
       </div>
       <LowStockToast onOpenInventory={() => setPage("inventory")} />
