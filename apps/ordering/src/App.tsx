@@ -1486,17 +1486,21 @@ export function App() {
                         <span className="dish-name">{friendlyMenuItemName(item.name)}</span>
                         {item.description && <span className="dish-desc">{item.description}</span>}
                         <span className="dish-hint">
-                          {item.soldOut ? (
-                            "Sold out"
-                          ) : (
-                            <>
-                              {item.modifierGroups.length > 0 ? "Customise" : "Add to order"}
-                              <span className="add-chip" aria-hidden="true">+</span>
-                            </>
-                          )}
+                          {item.soldOut
+                            ? "Sold out"
+                            : item.modifierGroups.length > 0
+                              ? "Customise"
+                              : "Add to order"}
                         </span>
                       </span>
-                      <span className="dish-price">{itemDisplayPrice(item)}</span>
+                      <span className="dish-side">
+                        <span className="dish-price">{itemDisplayPrice(item)}</span>
+                        {!item.soldOut && (
+                          <span className="add-chip" aria-hidden="true">
+                            +
+                          </span>
+                        )}
+                      </span>
                     </button>
                   ))}
                 </div>
