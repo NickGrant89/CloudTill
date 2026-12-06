@@ -519,6 +519,17 @@ textarea:focus-visible {
   box-shadow: none;
 }
 
+.dish-side {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  align-self: center;
+  flex-shrink: 0;
+  padding: 14px 0;
+  min-width: 0;
+}
+
 .dish:last-child { border-bottom: none; }
 
 .dish:hover:not(:disabled) {
@@ -574,9 +585,7 @@ textarea:focus-visible {
 }
 
 .dish-hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  display: block;
 }
 
 .dish-price,
@@ -588,8 +597,6 @@ textarea:focus-visible {
 }
 
 .dish-price {
-  align-self: start;
-  padding-top: 16px;
   color: var(--ink);
   white-space: nowrap;
 }
@@ -601,13 +608,14 @@ textarea:focus-visible {
   width: 28px;
   height: 28px;
   min-width: 28px;
-  margin-top: 0;
-  margin-left: auto;
+  flex-shrink: 0;
+  margin: 0;
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent-deep);
   font-weight: 800;
   font-size: 1.05rem;
+  line-height: 1;
 }
 
 .empty {
