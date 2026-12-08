@@ -19,7 +19,8 @@ import {
 } from "./billing.js";
 
 import { companyStoreIds, DEMO_COMPANY } from "../company.js";
-import { loadCommissionReport } from "../commissionReport.js";
+import { loadCommissionReport, setSalesPersonMonthPaid } from "../commissionReport.js";
+import { parseMonthKey } from "../salesCommission.js";
 import { tidyGaPizzaCatalog } from "../gaPizzaCatalogTidy.js";
 import { repairPizzaTillLayout } from "../pizzaTillConsolidate.js";
 
@@ -341,6 +342,17 @@ const salesPersonBody = z.object({
 
 adminRouter.get("/commission", async (_req, res) => {
   res.json(await loadCommissionReport());
+});
+
+adminRouter.put("/sales-people/:id/payouts/:owedMonth", async (req, res) => {
+  const body = z.object({ paid: z.boolean() }).safeParse(req.body ?? {});
+  if (!body.success) return res.status(400).json({ error: "Send { paid: true } or { paid: false }." });
+  if (!parseMonthKey(req.params.owedMonth || "")) {
+    return res.status(400).json({ error: "Use a month like 2026-11." });
+  }
+  const result = await setSalesPersonMonthPaid(req.params.id, req.params.owedMonth, body.data.paid);
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  res.json({ ok: true, payout: result.payout, report: await loadCommissionReport() });
 });
 
 adminRouter.post("/sales-people", async (req, res) => {
