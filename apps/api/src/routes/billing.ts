@@ -170,11 +170,13 @@ export async function readBilling(storeId: string) {
   };
 }
 
-async function provisionStore(opts: {
+export async function provisionStore(opts: {
   businessName: string;
   email: string;
   planId: PlanId;
   ownerName?: string;
+  /** When a sales person starts the signup, recorded on the signup audit event. */
+  salesPerson?: { id: string; name: string } | null;
 }) {
   const plan = getPlan(opts.planId);
   const trialEndsAt = new Date(Date.now() + plan.trialDays * 24 * 60 * 60 * 1000).toISOString();
@@ -255,7 +257,13 @@ async function provisionStore(opts: {
   );
   await appendBillingAudit(store.id, {
     type: "signup",
-    detail: { email: opts.email, planId: plan.id },
+    detail: {
+      email: opts.email,
+      planId: plan.id,
+      ...(opts.salesPerson
+        ? { salesPersonId: opts.salesPerson.id, salesPersonName: opts.salesPerson.name }
+        : {}),
+    },
   });
   await writeSetting(store.id, "receipt.header", opts.businessName);
   await writeSetting(store.id, "receipt.footer", "Thank you · PurePOS");

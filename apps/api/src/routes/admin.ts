@@ -14,6 +14,7 @@ import {
   appendBillingAudit,
   fingerprintLicense,
   mintLicenseKey,
+  provisionStore,
   readBilling,
   writeCompanySetting,
 } from "./billing.js";
@@ -405,21 +406,19 @@ adminRouter.delete("/sales-people/:id", async (req, res) => {
   res.json({ ok: true });
 });
 
-adminRouter.put("/companies/:storeId/sales-person", async (req, res) => {
-  const body = z.object({ salesPersonId: z.string().min(1).nullable() }).safeParse(req.body ?? {});
-  if (!body.success) return res.status(400).json({ error: "Choose a sales person, or clear them." });
-  const store = await prisma.store.findUnique({ where: { id: req.params.storeId } });
-  if (!store) return res.status(404).json({ error: "Business not found" });
+async function attachSalesPersonToStore(storeId: string, salesPersonId: string | null) {
+  const store = await prisma.store.findUnique({ where: { id: storeId } });
+  if (!store) return { ok: false as const, status: 404, error: "Business not found" };
   if (store.companyKey === DEMO_COMPANY) {
-    return res.status(400).json({ error: "The demo café can't be attached to a sales person." });
+    return { ok: false as const, status: 400, error: "The demo café can't be attached to a sales person." };
   }
   const companyKey = store.companyKey || store.id;
-  if (!body.data.salesPersonId) {
+  if (!salesPersonId) {
     await prisma.salesAttribution.deleteMany({ where: { companyKey } });
-    return res.json({ ok: true, companyKey, salesPersonId: null });
+    return { ok: true as const, companyKey, salesPersonId: null as string | null, salesPersonName: null as string | null };
   }
-  const person = await prisma.salesPerson.findUnique({ where: { id: body.data.salesPersonId } });
-  if (!person) return res.status(404).json({ error: "Sales person not found" });
+  const person = await prisma.salesPerson.findUnique({ where: { id: salesPersonId } });
+  if (!person) return { ok: false as const, status: 404, error: "Sales person not found" };
   const ids = await companyStoreIds(store.id);
   const hq = await prisma.store.findFirst({ where: { id: { in: ids } }, orderBy: { createdAt: "asc" } });
   await prisma.salesAttribution.upsert({
@@ -427,5 +426,124 @@ adminRouter.put("/companies/:storeId/sales-person", async (req, res) => {
     create: { salesPersonId: person.id, companyKey, storeId: hq?.id || store.id },
     update: { salesPersonId: person.id, storeId: hq?.id || store.id },
   });
-  res.json({ ok: true, companyKey, salesPersonId: person.id, salesPersonName: person.name });
+  return {
+    ok: true as const,
+    companyKey,
+    salesPersonId: person.id,
+    salesPersonName: person.name,
+  };
+}
+
+adminRouter.put("/companies/:storeId/sales-person", async (req, res) => {
+  const body = z.object({ salesPersonId: z.string().min(1).nullable() }).safeParse(req.body ?? {});
+  if (!body.success) return res.status(400).json({ error: "Choose a sales person, or clear them." });
+  const result = await attachSalesPersonToStore(req.params.storeId, body.data.salesPersonId);
+  if (!result.ok) return res.status(result.status).json({ error: result.error });
+  res.json(result);
+});
+
+/**
+ * Sales person starts a new shop signup (trial) or paid subscription order.
+ * Creates the business, attaches the sales person the same way as manual Attach,
+ * and (for paid) marks the plan active so 10% residual commission follows the usual rules.
+ */
+adminRouter.post("/sales-orders", async (req, res) => {
+  const body = z
+    .object({
+      salesPersonId: z.string().min(1, "Choose a sales person"),
+      businessName: z.string().trim().min(2, "Enter the shop name").max(120),
+      email: z.string().trim().email("Enter a valid owner email"),
+      planId: z.enum(["starter", "pro", "multi"]),
+      ownerName: z.string().trim().min(1).max(80).optional(),
+      /** trial = free trial signup; paid = subscription starts paid now */
+      mode: z.enum(["trial", "paid"]).default("trial"),
+    })
+    .safeParse(req.body ?? {});
+  if (!body.success) {
+    return res.status(400).json({ error: body.error.issues[0]?.message || "Check the order details" });
+  }
+
+  const person = await prisma.salesPerson.findUnique({ where: { id: body.data.salesPersonId } });
+  if (!person) return res.status(404).json({ error: "Sales person not found" });
+
+  const email = body.data.email.toLowerCase();
+  const existing = await prisma.employee.findFirst({ where: { email } });
+  if (existing) {
+    return res.status(409).json({ error: "That email already has a PurePOS login. Use another email." });
+  }
+
+  try {
+    const provisioned = await provisionStore({
+      businessName: body.data.businessName,
+      email,
+      planId: body.data.planId,
+      ownerName: body.data.ownerName,
+      salesPerson: { id: person.id, name: person.name },
+    });
+
+    const attached = await attachSalesPersonToStore(provisioned.store.id, person.id);
+    if (!attached.ok) {
+      return res.status(attached.status).json({ error: attached.error });
+    }
+
+    let licenseKey: string | null = null;
+    if (body.data.mode === "paid") {
+      licenseKey = mintLicenseKey(body.data.planId);
+      await writeCompanySetting(provisioned.store.id, BILLING_PLAN_KEY, body.data.planId);
+      await writeCompanySetting(provisioned.store.id, BILLING_LICENSE_KEY, fingerprintLicense(licenseKey));
+      await writeCompanySetting(provisioned.store.id, BILLING_LICENSE_LAST_KEY, licenseKey);
+      await writeCompanySetting(provisioned.store.id, BILLING_LICENSED_PLAN_KEY, body.data.planId);
+      await writeCompanySetting(provisioned.store.id, BILLING_STATUS_KEY, "active");
+      await writeCompanySetting(provisioned.store.id, BILLING_TRIAL_KEY, "");
+      await appendBillingAudit(provisioned.store.id, {
+        type: "admin_issue_license",
+        detail: {
+          planId: body.data.planId,
+          licenseKey,
+          activate: true,
+          salesPersonId: person.id,
+          salesPersonName: person.name,
+          via: "sales_order",
+        },
+      });
+    }
+
+    const publicBase =
+      process.env.PUBLIC_BASE_URL ||
+      process.env.RENDER_EXTERNAL_URL ||
+      `${req.protocol}://${req.get("host")}`;
+
+    res.status(201).json({
+      ok: true,
+      mode: body.data.mode,
+      salesPerson: { id: person.id, name: person.name },
+      account: {
+        businessName: body.data.businessName,
+        email,
+        planId: provisioned.plan.id,
+        planName: provisioned.plan.name,
+        monthlyGbp: provisioned.plan.monthlyGbp,
+        storeId: provisioned.store.id,
+        storeSlug: provisioned.store.slug,
+        storeName: provisioned.store.name,
+        trialEndsAt: body.data.mode === "paid" ? null : provisioned.trialEndsAt,
+        status: body.data.mode === "paid" ? "active" : "trialing",
+      },
+      credentials: {
+        email,
+        ownerPin: provisioned.ownerPin,
+        cashierPin: provisioned.cashierPin,
+      },
+      licenseKey,
+      links: {
+        ordering: `${publicBase}/order/${provisioned.store.slug}`,
+        pos: `${publicBase}/pos/`,
+        backoffice: `${publicBase}/bo/`,
+      },
+      commission: await loadCommissionReport(),
+    });
+  } catch (err) {
+    console.error(err);
+    res.status(500).json({ error: "Could not create the sales order" });
+  }
 });

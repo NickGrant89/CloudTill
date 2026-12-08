@@ -353,12 +353,22 @@
         margin-top: 10px;
       }
       .person-actions .person-owed { margin: 0; flex: 1 1 220px; }
-      #addPerson.comm-form {
+      #addPerson.comm-form,
+      #salesOrder.comm-form {
         margin-top: 16px;
         padding: 14px;
         border: 1px solid var(--line);
         border-radius: 12px;
         background: #fff;
+      }
+      #salesOrder.comm-form h3 {
+        margin: 0 0 4px;
+        font-size: 0.95rem;
+      }
+      #salesOrder.comm-form .form-note {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 0.88rem;
       }
       @media (min-width: 900px) {
         #addPerson.comm-form {
@@ -368,6 +378,18 @@
           align-items: end;
         }
         #addPerson.comm-form > * { flex: none; min-width: 0; }
+        #salesOrder.comm-form .order-grid {
+          display: grid;
+          grid-template-columns: repeat(3, minmax(0, 1fr));
+          gap: 12px;
+          align-items: end;
+        }
+        #salesOrder.comm-form .order-actions {
+          display: flex;
+          gap: 8px;
+          flex-wrap: wrap;
+          margin-top: 12px;
+        }
       }
       .comm-empty {
         margin-top: 16px;
@@ -498,6 +520,49 @@
               <button type="submit">Add sales person</button>
             </div>
           </form>
+          <form id="salesOrder" class="comm-form">
+            <h3>Start an order for a sales person</h3>
+            <p class="form-note">Creates the shop, attaches that sales person automatically, and keeps the usual 10% residual rules. Manual Attach still works on business cards.</p>
+            <div class="order-grid row">
+              <div>
+                <label for="orderSalesPerson">Sales person</label>
+                <select id="orderSalesPerson" required aria-label="Sales person for this order">
+                  <option value="">Choose…</option>
+                </select>
+              </div>
+              <div>
+                <label for="orderBusiness">Shop name</label>
+                <input id="orderBusiness" required maxlength="120" placeholder="Business name" autocomplete="organization" />
+              </div>
+              <div>
+                <label for="orderEmail">Owner email</label>
+                <input id="orderEmail" type="email" required maxlength="160" placeholder="owner@shop.co.uk" autocomplete="email" />
+              </div>
+              <div>
+                <label for="orderOwner">Owner name</label>
+                <input id="orderOwner" maxlength="80" placeholder="Optional" autocomplete="name" />
+              </div>
+              <div>
+                <label for="orderPlan">Plan</label>
+                <select id="orderPlan" required>
+                  <option value="starter">Essential · £19</option>
+                  <option value="pro" selected>Complete · £35</option>
+                  <option value="multi">Multi · £59</option>
+                </select>
+              </div>
+              <div>
+                <label for="orderMode">Order type</label>
+                <select id="orderMode" required>
+                  <option value="trial">Free trial signup</option>
+                  <option value="paid">Paid subscription now</option>
+                </select>
+              </div>
+            </div>
+            <div class="order-actions row" style="margin-top:12px">
+              <button type="submit">Create order &amp; attach</button>
+            </div>
+          </form>
+          <div id="salesOrderResult" class="keyout hidden" style="margin-top:12px"></div>
           <div class="comm-payouts" id="commissionPayouts">
             <h3>Payout list</h3>
             <p class="sub">Person, month, amount, and whether you have paid them.</p>
@@ -804,10 +869,13 @@
       }
 
       const EVENT_TEXT = {
-        signup: (d) => `Signed up for a ${PLAN_NAMES[d.planId] || "free"} trial${d.email ? ` (${d.email})` : ""}`,
+        signup: (d) => `Signed up for a ${PLAN_NAMES[d.planId] || "free"} trial${d.email ? ` (${d.email})` : ""}${d.salesPersonName ? ` · sold by ${d.salesPersonName}` : ""}`,
         change_plan: (d) => `Owner switched plan ${PLAN_NAMES[d.from] || d.from} → ${PLAN_NAMES[d.to] || d.to}`,
         activate_license: (d) => `Licence activated: ${PLAN_NAMES[d.planId] || d.planId}${d.via === "public" ? " (pricing page)" : d.via === "bo" ? " (back office)" : ""}`,
-        admin_issue_license: (d) => `You issued a ${PLAN_NAMES[d.planId] || ""} licence key`,
+        admin_issue_license: (d) =>
+          d.via === "sales_order"
+            ? `Sales order licence for ${PLAN_NAMES[d.planId] || "a plan"}${d.salesPersonName ? ` · sold by ${d.salesPersonName}` : ""}`
+            : `You issued a ${PLAN_NAMES[d.planId] || ""} licence key`,
         admin_rotate_license: () => "You replaced the licence key",
         admin_revoke_license: () => "You cancelled the plan",
         admin_change_plan: (d) => `You set the plan to ${PLAN_NAMES[d.planId] || d.planId}${d.status === "active" ? ", paid" : ""}`,
@@ -910,6 +978,17 @@
           : "Based on paid plans last month";
         balanceAmount.textContent = gbp(commission.unpaidBalancePence || 0);
         balanceHint.textContent = "Still unpaid across this month and earlier months.";
+        const orderSelect = document.getElementById("orderSalesPerson");
+        if (orderSelect) {
+          const selected = orderSelect.value;
+          const peopleOpts = (commission.salesPeople || [])
+            .map((person) => `<option value="${esc(person.id)}">${esc(person.name)}</option>`)
+            .join("");
+          orderSelect.innerHTML = `<option value="">Choose…</option>${peopleOpts}`;
+          if (selected && (commission.salesPeople || []).some((person) => person.id === selected)) {
+            orderSelect.value = selected;
+          }
+        }
         const payoutRows = commission.payouts || [];
         payoutBody.innerHTML = payoutRows.length
           ? payoutRows.map((row) => `<tr class="${row.paid ? "" : "is-owed"}">
@@ -1029,6 +1108,56 @@
           await api("/sales-people", { method: "POST", body: JSON.stringify({ name, email, phone }) });
           document.getElementById("addPerson").reset();
           setMsg(`${name} added. Attach them to a business below.`, "ok");
+          await loadOverview();
+        } catch (err) {
+          setMsg(err.message || String(err), "err");
+        }
+      });
+
+      document.getElementById("salesOrder").addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const salesPersonId = document.getElementById("orderSalesPerson").value;
+        const businessName = document.getElementById("orderBusiness").value.trim();
+        const email = document.getElementById("orderEmail").value.trim();
+        const ownerName = document.getElementById("orderOwner").value.trim();
+        const planId = document.getElementById("orderPlan").value;
+        const mode = document.getElementById("orderMode").value;
+        const resultBox = document.getElementById("salesOrderResult");
+        if (!salesPersonId) {
+          setMsg("Choose a sales person for this order.", "err");
+          return;
+        }
+        try {
+          const res = await api("/sales-orders", {
+            method: "POST",
+            body: JSON.stringify({
+              salesPersonId,
+              businessName,
+              email,
+              ownerName: ownerName || undefined,
+              planId,
+              mode,
+            }),
+          });
+          if (res.commission) commission = res.commission;
+          document.getElementById("salesOrder").reset();
+          const soldBy = res.salesPerson?.name || "Sales person";
+          const plan = res.account?.planName || PLAN_NAMES[planId] || planId;
+          const statusLabel = res.mode === "paid" ? "paid subscription" : "free trial";
+          resultBox.classList.remove("hidden");
+          resultBox.innerHTML = `
+            <span><strong>${esc(soldBy)}</strong> sold <strong>${esc(res.account?.businessName || businessName)}</strong> · ${esc(plan)} ${esc(statusLabel)}</span>
+            <div style="margin-top:8px">Owner login: <code>${esc(res.credentials?.email || email)}</code> · PIN <code>${esc(res.credentials?.ownerPin || "")}</code> · Cashier PIN <code>${esc(res.credentials?.cashierPin || "")}</code></div>
+            ${res.licenseKey ? `<div style="margin-top:6px">Licence key: <code>${esc(res.licenseKey)}</code></div>` : ""}
+            <div style="margin-top:6px">
+              <a href="${esc(res.links?.backoffice || "/bo/")}" target="_blank" rel="noreferrer">Back office</a>
+              · <a href="${esc(res.links?.pos || "/pos/")}" target="_blank" rel="noreferrer">Till</a>
+              · <a href="${esc(res.links?.ordering || "/order/")}" target="_blank" rel="noreferrer">Ordering</a>
+            </div>`;
+          setMsg(
+            `${soldBy} is attached to ${res.account?.businessName || businessName}. Commission follows the usual 10% residual rules.`,
+            "ok"
+          );
           await loadOverview();
         } catch (err) {
           setMsg(err.message || String(err), "err");
