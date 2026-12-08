@@ -576,6 +576,7 @@ model SalesPerson {
   updatedAt DateTime @updatedAt
 
   attributions SalesAttribution[]
+  payouts      SalesCommissionPayout[]
 }
 
 /// One sales person per business. companyKey matches how the admin groups branches.
@@ -590,5 +591,24 @@ model SalesAttribution {
 
   salesPerson SalesPerson @relation(fields: [salesPersonId], references: [id], onDelete: Cascade)
 
+  @@index([salesPersonId])
+}
+
+/// Marks that Nick has paid a sales person for a London owed month (e.g. 2026-11).
+model SalesCommissionPayout {
+  id            String    @id @default(cuid())
+  salesPersonId String
+  /// London month the commission is owed for, YYYY-MM.
+  owedMonth     String
+  /// Amount recorded when marked paid (pence). Report still recomputes live totals.
+  amountPence   Int       @default(0)
+  paidAt        DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  salesPerson SalesPerson @relation(fields: [salesPersonId], references: [id], onDelete: Cascade)
+
+  @@unique([salesPersonId, owedMonth])
+  @@index([owedMonth])
   @@index([salesPersonId])
 }

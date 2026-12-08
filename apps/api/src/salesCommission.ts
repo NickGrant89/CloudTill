@@ -241,21 +241,26 @@ function gbp(pence: number): string {
 }
 
 /**
- * What is owed this London calendar month for one business.
+ * What is owed in a given London calendar month for one business.
  * A month is paid when the plan was active at any time in that month.
  * Commission for that month is owed the following month, then stops after they cancel.
  */
-export function commissionForCustomer(input: CustomerCommissionInput, now = new Date()): CustomerCommission {
-  const owed = londonMonthOf(now);
-  const paid = previousMonth(owed.year, owed.month);
+export function commissionForCustomerInOwedMonth(
+  input: CustomerCommissionInput,
+  owedYear: number,
+  owedMonthNum: number,
+  now = new Date()
+): CustomerCommission {
+  const paid = previousMonth(owedYear, owedMonthNum);
   const paidWindow = londonMonthWindow(paid.year, paid.month);
-  const thisWindow = londonMonthWindow(owed.year, owed.month);
+  const thisWindow = londonMonthWindow(owedYear, owedMonthNum);
   const paidMonth = monthKey(paid.year, paid.month);
-  const owedMonth = monthKey(owed.year, owed.month);
+  const owedMonth = monthKey(owedYear, owedMonthNum);
   const paidMonthLabel = monthLabel(paid.year, paid.month);
-  const owedMonthLabel = monthLabel(owed.year, owed.month);
+  const owedMonthLabel = monthLabel(owedYear, owedMonthNum);
   const points = buildTimeline(input);
-  const nowSnap = statusAt(points, now.getTime());
+  const asOf = Math.min(now.getTime(), thisWindow.end - 1);
+  const nowSnap = statusAt(points, asOf);
   const statusNow = nowSnap?.status || input.storedStatus || "trialing";
   const currentPlanId = nowSnap?.planId || input.planId || "starter";
 
@@ -280,7 +285,7 @@ export function commissionForCustomer(input: CustomerCommissionInput, now = new 
   }
 
   const paidLastPlan = paidPlanDuring(points, paidWindow.start, paidWindow.end);
-  const paidThisPlan = paidPlanDuring(points, thisWindow.start, thisWindow.end);
+  const paidThisPlan = paidPlanDuring(points, thisWindow.start, Math.min(thisWindow.end, now.getTime() + 1));
   const existedLastMonth = input.createdAt.getTime() < paidWindow.end;
 
   if (paidLastPlan) {
@@ -348,4 +353,39 @@ export function commissionForCustomer(input: CustomerCommissionInput, now = new 
     commissionPence: 0,
     reason,
   };
+}
+
+/** What is owed this London calendar month for one business. */
+export function commissionForCustomer(input: CustomerCommissionInput, now = new Date()): CustomerCommission {
+  const owed = londonMonthOf(now);
+  return commissionForCustomerInOwedMonth(input, owed.year, owed.month, now);
+}
+
+/** Walk London months inclusive from start through end. */
+export function eachLondonMonth(
+  startYear: number,
+  startMonth: number,
+  endYear: number,
+  endMonth: number
+): Array<{ year: number; month: number }> {
+  const out: Array<{ year: number; month: number }> = [];
+  let year = startYear;
+  let month = startMonth;
+  for (let i = 0; i < 120; i += 1) {
+    out.push({ year, month });
+    if (year === endYear && month === endMonth) break;
+    const next = nextMonth(year, month);
+    year = next.year;
+    month = next.month;
+  }
+  return out;
+}
+
+export function parseMonthKey(key: string): { year: number; month: number } | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(key.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (!Number.isInteger(year) || month < 1 || month > 12) return null;
+  return { year, month };
 }

@@ -2,8 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   commissionForCustomer,
+  commissionForCustomerInOwedMonth,
   commissionPenceForPlan,
+  eachLondonMonth,
   londonWallToUtc,
+  parseMonthKey,
   type CustomerCommissionInput,
 } from "./salesCommission.js";
 
@@ -221,6 +224,34 @@ test("issuing a key without activating does not count as paid", () => {
   );
   assert.equal(line.owed, false);
   assert.equal(line.commissionPence, 0);
+});
+
+test("history helper walks inclusive London months", () => {
+  assert.deepEqual(
+    eachLondonMonth(2026, 10, 2026, 12).map((m) => `${m.year}-${m.month}`),
+    ["2026-10", "2026-11", "2026-12"]
+  );
+  assert.deepEqual(parseMonthKey("2026-11"), { year: 2026, month: 11 });
+  assert.equal(parseMonthKey("2026-13"), null);
+});
+
+test("commission for an earlier owed month still uses the month-after-paid rule", () => {
+  const input = customer({
+    createdAt: new Date("2026-08-01T09:00:00.000Z"),
+    audit: [
+      { type: "signup", at: "2026-08-01T09:00:00.000Z", detail: { planId: "pro" } },
+      { type: "activate_license", at: "2026-08-02T09:00:00.000Z", detail: { planId: "pro" } },
+      { type: "admin_revoke_license", at: "2026-09-20T09:00:00.000Z", detail: {} },
+    ],
+  });
+  const october = commissionForCustomerInOwedMonth(input, 2026, 10, NOW);
+  assert.equal(october.owed, true);
+  assert.equal(october.commissionPence, 350);
+  assert.equal(october.paidMonth, "2026-09");
+
+  const november = commissionForCustomerInOwedMonth(input, 2026, 11, NOW);
+  assert.equal(november.owed, false);
+  assert.equal(november.commissionPence, 0);
 });
 
 test("London summer time: active only after the June month-end is not a June payment", () => {

@@ -172,7 +172,7 @@ app.get("/api/health", async (_req, res) => {
     service: "purepos-api",
     product: process.env.PRODUCT_NAME || "PurePOS",
     domain: process.env.PRODUCT_DOMAIN || "purepos.co.uk",
-    version: "0.10.160",
+    version: "0.10.161",
     database,
     time: new Date().toISOString(),
   });

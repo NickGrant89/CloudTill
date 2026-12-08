@@ -262,9 +262,12 @@
       }
       @media (min-width: 900px) {
         .comm-top {
-          grid-template-columns: minmax(0, 1.4fr) minmax(220px, 0.8fr);
+          grid-template-columns: minmax(0, 1.2fr) minmax(180px, 0.7fr) minmax(180px, 0.7fr);
           align-items: stretch;
         }
+      }
+      .comm-stats {
+        display: contents;
       }
       .comm-rules {
         margin: 0;
@@ -315,6 +318,41 @@
         line-height: 1.1;
       }
       .comm-owed .hint { color: var(--muted); font-size: 0.88rem; margin: 0; }
+      .comm-owed.is-balance {
+        border-color: #f0c9a0;
+        background: linear-gradient(180deg, #fff6ec 0%, #fffaf4 100%);
+      }
+      .comm-payouts {
+        margin-top: 16px;
+        padding: 14px;
+        border: 1px solid var(--line);
+        border-radius: 12px;
+        background: #fff;
+      }
+      .comm-payouts h3 {
+        margin: 0 0 8px;
+        font-size: 0.95rem;
+      }
+      .comm-payouts .sub { margin: 0 0 10px; }
+      .pill {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 8px;
+        border-radius: 999px;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+      }
+      .pill.is-paid { background: #e5f6ef; color: #0f6b4c; }
+      .pill.is-unpaid { background: #fff1e6; color: #9a4b00; }
+      .person-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        align-items: center;
+        margin-top: 10px;
+      }
+      .person-actions .person-owed { margin: 0; flex: 1 1 220px; }
       #addPerson.comm-form {
         margin-top: 16px;
         padding: 14px;
@@ -413,7 +451,7 @@
           <div class="panel-head">
             <div>
               <h2>Sales commission</h2>
-              <p class="section-note">Track who sold which business and what is owed this month.</p>
+              <p class="section-note">Track who sold which business, what is owed this month, and what is still unpaid.</p>
             </div>
             <div class="panel-tools">
               <button type="button" class="ghost" id="copyCommission">Copy payout note</button>
@@ -427,7 +465,7 @@
                 <li>Sales people earn <strong>10%</strong> of each paid monthly plan.</li>
                 <li>It is owed the <strong>month after</strong> the customer pays.</li>
                 <li>It continues while they keep paying, and <strong>stops on cancel</strong>.</li>
-                <li>No first-year bonus.</li>
+                <li>Mark each person paid for a month. Earlier months stay in the payout list.</li>
               </ul>
               <p class="sub hidden" id="commissionRule"></p>
             </div>
@@ -435,6 +473,11 @@
               <span class="label" id="commissionOwedLabel">Total owed</span>
               <span class="amount" id="commissionOwedAmount">£0.00</span>
               <p class="hint" id="commissionOwedHint">Add a sales person, then attach them on a business card.</p>
+            </div>
+            <div class="comm-owed is-balance" id="commissionBalanceCard">
+              <span class="label" id="commissionBalanceLabel">Unpaid balance</span>
+              <span class="amount" id="commissionBalanceAmount">£0.00</span>
+              <p class="hint" id="commissionBalanceHint">Everything still unpaid across visible months.</p>
             </div>
           </div>
           <form id="addPerson" class="row comm-form">
@@ -455,6 +498,26 @@
               <button type="submit">Add sales person</button>
             </div>
           </form>
+          <div class="comm-payouts" id="commissionPayouts">
+            <h3>Payout list</h3>
+            <p class="sub">Person, month, amount, and whether you have paid them.</p>
+            <div class="comm-scroll">
+              <table class="comm-table" id="commissionPayoutTable">
+                <thead>
+                  <tr>
+                    <th>Person</th>
+                    <th>Month</th>
+                    <th class="num">Amount</th>
+                    <th>Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="commissionPayoutBody">
+                  <tr><td colspan="5" class="empty">No payouts yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
           <div id="commissionBody"></div>
         </div>
 
@@ -640,11 +703,12 @@
           .reduce((sum, b) => sum + planMonthlyGbp(b.hq.billing.planId), 0);
         const people = commission?.salesPeople?.length || 0;
         const owed = commission ? gbp(commission.totalCommissionPence) : "—";
+        const unpaid = commission ? gbp(commission.unpaidBalancePence || 0) : "—";
         document.getElementById("system").innerHTML = `
           <div class="system-card"><div class="k">App version</div><div class="v">${esc(health?.version || "—")}</div><p class="h">${health?.database === "ok" ? "API + database healthy" : "Checking health…"}</p></div>
           <div class="system-card"><div class="k">Businesses</div><div class="v">${businesses.length}</div><p class="h">${plural(businesses.filter((b) => b.hq.billing.status === "active").length, "paid")} live</p></div>
           <div class="system-card"><div class="k">Paid plan total</div><div class="v">£${paidMrr}</div><p class="h">Monthly list price of paid accounts</p></div>
-          <div class="system-card"><div class="k">Commission owed</div><div class="v">${esc(owed)}</div><p class="h">${people ? plural(people, "sales person") : "No sales people yet"}</p></div>
+          <div class="system-card"><div class="k">Commission unpaid</div><div class="v">${esc(unpaid)}</div><p class="h">${owed} owed this month · ${people ? plural(people, "sales person") : "No sales people yet"}</p></div>
         `;
       }
 
@@ -763,11 +827,19 @@
         if (!commission) return "";
         const lines = [
           `PurePOS sales commission · ${commission.owedMonthLabel}`,
-          `Total owed: ${gbp(commission.totalCommissionPence)}`,
+          `Total owed this month: ${gbp(commission.totalCommissionPence)}`,
+          `Unpaid balance: ${gbp(commission.unpaidBalancePence || 0)}`,
           "",
+          "Payout list:",
         ];
+        for (const row of commission.payouts || []) {
+          lines.push(
+            `- ${row.salesPersonName} · ${row.owedMonthLabel}: ${gbp(row.amountPence)} · ${row.paid ? "paid" : "unpaid"}`
+          );
+        }
+        lines.push("");
         for (const person of commission.salesPeople || []) {
-          lines.push(`${person.name}: ${gbp(person.totalCommissionPence)}`);
+          lines.push(`${person.name}: ${gbp(person.totalCommissionPence)} this month · unpaid ${gbp(person.unpaidBalancePence || 0)}`);
           for (const line of person.lines || []) {
             if (!line.owed && !line.commissionPence) continue;
             lines.push(`  - ${line.customerName}: ${gbp(line.commissionPence)} (${line.planName})`);
@@ -778,21 +850,37 @@
       }
 
       function commissionCsv() {
-        const rows = [["Sales person", "Email", "Customer", "Plan", "Plan amount", "Commission", "Owed", "Note"]];
+        const rows = [["Sales person", "Month", "Amount", "Paid", "Email", "Customer", "Plan", "Plan amount", "Commission", "Note"]];
+        for (const row of commission?.payouts || []) {
+          rows.push([
+            row.salesPersonName,
+            row.owedMonthLabel,
+            gbp(row.amountPence),
+            row.paid ? "paid" : "unpaid",
+            "",
+            "",
+            "",
+            "",
+            "",
+            "",
+          ]);
+        }
         for (const person of commission?.salesPeople || []) {
           if (!(person.lines || []).length) {
-            rows.push([person.name, person.email || "", "", "", "", gbp(0), "no", "Not attached"]);
+            rows.push([person.name, commission?.owedMonthLabel || "", gbp(0), person.currentMonthPaid ? "paid" : "unpaid", person.email || "", "", "", "", gbp(0), "Not attached"]);
             continue;
           }
           for (const line of person.lines) {
             rows.push([
               person.name,
+              commission?.owedMonthLabel || "",
+              gbp(person.totalCommissionPence),
+              person.currentMonthPaid ? "paid" : "unpaid",
               person.email || "",
               line.customerName,
               line.planName,
               gbp(line.planAmountPence),
               gbp(line.commissionPence),
-              line.owed ? "yes" : "no",
               line.reason || "",
             ]);
           }
@@ -806,8 +894,12 @@
         const owedLabel = document.getElementById("commissionOwedLabel");
         const owedAmount = document.getElementById("commissionOwedAmount");
         const owedHint = document.getElementById("commissionOwedHint");
+        const balanceAmount = document.getElementById("commissionBalanceAmount");
+        const balanceHint = document.getElementById("commissionBalanceHint");
+        const payoutBody = document.getElementById("commissionPayoutBody");
         if (!commission) {
           el.innerHTML = "";
+          payoutBody.innerHTML = `<tr><td colspan="5" class="empty">No payouts yet.</td></tr>`;
           return;
         }
         rule.textContent = commission.rule || "";
@@ -816,6 +908,22 @@
         owedHint.textContent = commission.paidMonthLabel
           ? `Based on paid plans in ${commission.paidMonthLabel}`
           : "Based on paid plans last month";
+        balanceAmount.textContent = gbp(commission.unpaidBalancePence || 0);
+        balanceHint.textContent = "Still unpaid across this month and earlier months.";
+        const payoutRows = commission.payouts || [];
+        payoutBody.innerHTML = payoutRows.length
+          ? payoutRows.map((row) => `<tr class="${row.paid ? "" : "is-owed"}">
+              <td>${esc(row.salesPersonName)}</td>
+              <td>${esc(row.owedMonthLabel)}</td>
+              <td class="num">${gbp(row.amountPence)}</td>
+              <td><span class="pill ${row.paid ? "is-paid" : "is-unpaid"}">${row.paid ? "Paid" : "Unpaid"}</span></td>
+              <td class="num">
+                <button type="button" class="ghost" data-payout-person="${esc(row.salesPersonId)}" data-payout-month="${esc(row.owedMonth)}" data-payout-paid="${row.paid ? "0" : "1"}">
+                  ${row.paid ? "Mark unpaid" : "Mark paid"}
+                </button>
+              </td>
+            </tr>`).join("")
+          : `<tr><td colspan="5" class="empty">No payout rows yet. Attach a sales person to a paying business.</td></tr>`;
         const people = commission.salesPeople || [];
         if (!people.length) {
           el.innerHTML = `<div class="comm-empty">
@@ -840,6 +948,7 @@
                 <tbody>${rows}</tbody>
               </table></div>`
             : `<p class="empty">Not attached to a business yet. Choose them on a business card.</p>`;
+          const monthPaid = Boolean(person.currentMonthPaid);
           html += `<div class="person" data-person="${esc(person.id)}">
             <div class="biz-head">
               <div>
@@ -853,7 +962,16 @@
               </div>
             </div>
             ${table}
-            <p class="person-owed">Owed for ${esc(person.name)} in ${esc(commission.owedMonthLabel)}: <strong>${gbp(person.totalCommissionPence)}</strong></p>
+            <div class="person-actions">
+              <p class="person-owed">
+                ${esc(commission.owedMonthLabel)}: <strong>${gbp(person.totalCommissionPence)}</strong>
+                · unpaid balance <strong>${gbp(person.unpaidBalancePence || 0)}</strong>
+                · <span class="pill ${monthPaid ? "is-paid" : "is-unpaid"}">${monthPaid ? "Paid" : "Unpaid"}</span>
+              </p>
+              <button type="button" class="ghost" data-person-act="payout" data-payout-month="${esc(commission.owedMonth)}" data-payout-paid="${monthPaid ? "0" : "1"}">
+                ${monthPaid ? `Mark ${esc(commission.owedMonthLabel)} unpaid` : `Mark ${esc(commission.owedMonthLabel)} paid`}
+              </button>
+            </div>
           </div>`;
         }
         el.innerHTML = html;
@@ -916,6 +1034,26 @@
           setMsg(err.message || String(err), "err");
         }
       });
+      async function setPayout(personId, owedMonth, paid) {
+        const res = await api(`/sales-people/${personId}/payouts/${owedMonth}`, {
+          method: "PUT",
+          body: JSON.stringify({ paid }),
+        });
+        if (res.report) commission = res.report;
+        else await loadOverview();
+        renderSystem();
+        renderCommission();
+        const person = (commission?.salesPeople || []).find((row) => row.id === personId);
+        const label = person?.name || "Sales person";
+        const month = (commission?.payouts || []).find((row) => row.salesPersonId === personId && row.owedMonth === owedMonth);
+        setMsg(
+          paid
+            ? `Marked ${label} paid for ${month?.owedMonthLabel || owedMonth}.`
+            : `Marked ${label} unpaid for ${month?.owedMonthLabel || owedMonth}.`,
+          "ok"
+        );
+      }
+
       document.getElementById("commissionBody").addEventListener("click", async (e) => {
         const btn = e.target.closest("[data-person-act]");
         if (!btn) return;
@@ -929,6 +1067,7 @@
             if (!confirm(`Remove ${label}? Their businesses stay. They just stop earning commission.`)) return;
             await api(`/sales-people/${id}`, { method: "DELETE" });
             setMsg(`${label} removed.`, "ok");
+            await loadOverview();
           } else if (act === "rename") {
             const name = box.querySelector(".personName").value.trim();
             if (!name) {
@@ -937,8 +1076,26 @@
             }
             await api(`/sales-people/${id}`, { method: "PATCH", body: JSON.stringify({ name }) });
             setMsg("Name saved.", "ok");
+            await loadOverview();
+          } else if (act === "payout") {
+            const owedMonth = btn.getAttribute("data-payout-month");
+            const paid = btn.getAttribute("data-payout-paid") === "1";
+            await setPayout(id, owedMonth, paid);
           }
-          await loadOverview();
+        } catch (err) {
+          setMsg(err.message || String(err), "err");
+        }
+      });
+
+      document.getElementById("commissionPayoutBody").addEventListener("click", async (e) => {
+        const btn = e.target.closest("[data-payout-person]");
+        if (!btn) return;
+        try {
+          await setPayout(
+            btn.getAttribute("data-payout-person"),
+            btn.getAttribute("data-payout-month"),
+            btn.getAttribute("data-payout-paid") === "1"
+          );
         } catch (err) {
           setMsg(err.message || String(err), "err");
         }
